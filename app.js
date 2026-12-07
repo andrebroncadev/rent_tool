@@ -412,6 +412,14 @@ async function initBancoImobHandoff(){
     const property=data.property||{};
     $("propertyBairro").value=property.bairro||"";
     $("capacity").value=property.capacity||"";
+    const address=property.contractAddress||{};
+    $("propertyCep").value=address.cep||"";
+    $("propertyStreet").value=address.logradouro||"";
+    $("propertyNumber").value=address.numero||"";
+    $("propertyComp").value=address.complemento||"";
+    $("propertyCondo").value=address.condominio||"";
+    $("propertyCity").value=address.cidade||"";
+    $("propertyUf").value=address.uf||"";
     const saved=data.ownerProfile||null;
     if(saved&&typeof saved==="object"){
       ownerType=saved.ownerType==="pj"?"pj":"pf";
@@ -419,8 +427,7 @@ async function initBancoImobHandoff(){
       Object.entries(saved).forEach(([id,value])=>{if(id!=="ownerType"&&$(id)&&value!==null&&value!==undefined)$(id).value=String(value)});
       status.textContent="Dados do imóvel e cadastro do proprietário carregados do BancoImob.";
     }else{
-      $("ownerPfName").value=data.ownerName||"";
-      status.textContent="Imóvel carregado: "+(property.title||"anúncio BancoImob")+". O cadastro do proprietário ainda está vazio. Preencha os dados abaixo e salve para reutilizá-los nos próximos contratos.";
+      status.textContent="Imóvel carregado: "+(property.title||"anúncio BancoImob")+". Cadastro completo do proprietário ainda não existe. Os campos permanecem em branco; proprietário cadastrado no imóvel: "+(data.ownerName||"não informado")+". Preencha e salve para reutilizar nos próximos contratos.";
     }
     const save=document.createElement("button");
     save.type="button";save.className="btn secondary no-print";save.textContent="Salvar dados do proprietário no BancoImob";
