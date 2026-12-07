@@ -66,8 +66,8 @@ html[data-theme="dark"] .hint,html[data-theme="dark"] .topbar p,html[data-theme=
           <div id="ownerPF">
             <div class="grid">
               <div class="field c5"><label for="ownerPfName">Nome completo</label><input id="ownerPfName"></div>
-              <div class="field c4"><label for="ownerPfJob">Profissão</label><input id="ownerPfJob"></div>
               <div class="field c3"><label for="ownerPfCivil">Estado civil</label><select id="ownerPfCivil"><option>solteiro(a)</option><option>casado(a)</option><option>divorciado(a)</option><option>viúvo(a)</option><option>união estável</option></select></div>
+              <div class="field c4"><label for="ownerPfJob">Profissão</label><input id="ownerPfJob"></div>
               <div class="field c3"><label for="ownerPfRg">RG</label><input id="ownerPfRg"></div>
               <div class="field c5"><label for="ownerPfCpf">CPF</label><input id="ownerPfCpf" class="cpf" maxlength="14"><div id="ownerPfCpfStatus" class="status"></div></div>
             </div>
@@ -84,13 +84,13 @@ html[data-theme="dark"] .hint,html[data-theme="dark"] .topbar p,html[data-theme=
           </div>
 
           <div class="grid address-grid">
-            <div class="field c3"><label for="ownerCep">CEP</label><input id="ownerCep" class="cep" maxlength="9"></div>
             <div class="field c6"><label for="ownerStreet">Rua / logradouro</label><input id="ownerStreet"></div>
             <div class="field c3"><label for="ownerNumber">Número</label><input id="ownerNumber"></div>
             <div class="field c4"><label for="ownerComp">Complemento</label><input id="ownerComp"></div>
             <div class="field c4"><label for="ownerBairro">Bairro</label><input id="ownerBairro"></div>
             <div class="field c3"><label for="ownerCity">Cidade</label><input id="ownerCity"></div>
             <div class="field c1"><label for="ownerUf">UF</label><input id="ownerUf" maxlength="2"></div>
+            <div class="field c3"><label for="ownerCep">CEP</label><input id="ownerCep" class="cep" maxlength="9"></div>
           </div>
           <small class="hint">Ao sair do CEP, rua, bairro, cidade e UF são preenchidos automaticamente.</small>
         </div>
@@ -105,15 +105,15 @@ html[data-theme="dark"] .hint,html[data-theme="dark"] .topbar p,html[data-theme=
             <div class="field c3"><label for="tenantJob">Profissão</label><input id="tenantJob"></div>
             <div class="field c3"><label for="tenantRg">RG</label><input id="tenantRg"></div>
             <div class="field c4"><label for="tenantCpf">CPF</label><input id="tenantCpf" class="cpf" maxlength="14"><div id="tenantCpfStatus" class="status"></div></div>
-            <div class="field c3"><label for="tenantEmail">E-mail</label><input id="tenantEmail" type="email"></div>
-            <div class="field c2"><label for="tenantPhone">Telefone</label><input id="tenantPhone"></div>
-            <div class="field c3"><label for="tenantCep">CEP</label><input id="tenantCep" class="cep" maxlength="9"></div>
             <div class="field c6"><label for="tenantStreet">Rua / logradouro</label><input id="tenantStreet"></div>
             <div class="field c3"><label for="tenantNumber">Número</label><input id="tenantNumber"></div>
             <div class="field c4"><label for="tenantComp">Complemento</label><input id="tenantComp"></div>
             <div class="field c4"><label for="tenantBairro">Bairro</label><input id="tenantBairro"></div>
             <div class="field c3"><label for="tenantCity">Cidade</label><input id="tenantCity"></div>
             <div class="field c1"><label for="tenantUf">UF</label><input id="tenantUf" maxlength="2"></div>
+            <div class="field c3"><label for="tenantCep">CEP</label><input id="tenantCep" class="cep" maxlength="9"></div>
+            <div class="field c3"><label for="tenantEmail">E-mail (contato)</label><input id="tenantEmail" type="email"></div>
+            <div class="field c2"><label for="tenantPhone">Telefone (contato)</label><input id="tenantPhone"></div>
           </div>
         </div>
       </section>
@@ -121,14 +121,14 @@ html[data-theme="dark"] .hint,html[data-theme="dark"] .topbar p,html[data-theme=
       <section class="card">
         <div class="card-title"><h2>3. Imóvel</h2><span>Endereço e capacidade</span></div>
         <div class="card-body"><div class="grid">
-          <div class="field c3"><label for="propertyCep">CEP</label><input id="propertyCep" class="cep" maxlength="9"></div>
           <div class="field c6"><label for="propertyStreet">Rua / logradouro</label><input id="propertyStreet"></div>
           <div class="field c3"><label for="propertyNumber">Número</label><input id="propertyNumber"></div>
           <div class="field c4"><label for="propertyComp">Complemento</label><input id="propertyComp"></div>
-          <div class="field c4"><label for="propertyCondo">Condomínio / empreendimento</label><input id="propertyCondo"></div>
           <div class="field c4"><label for="propertyBairro">Bairro</label><input id="propertyBairro"></div>
           <div class="field c5"><label for="propertyCity">Cidade</label><input id="propertyCity"></div>
           <div class="field c2"><label for="propertyUf">UF</label><input id="propertyUf" maxlength="2"></div>
+          <div class="field c3"><label for="propertyCep">CEP</label><input id="propertyCep" class="cep" maxlength="9"></div>
+          <div class="field c4"><label for="propertyCondo">Condomínio / empreendimento</label><input id="propertyCondo"></div>
           <div class="field c5"><label for="capacity">Capacidade máxima de pessoas</label><input id="capacity" type="number" min="1" value="10"></div>
         </div></div>
       </section>
@@ -136,7 +136,6 @@ html[data-theme="dark"] .hint,html[data-theme="dark"] .topbar p,html[data-theme=
       <section class="card">
         <div class="card-title"><h2>4. Datas e horários</h2><span>Validação automática</span></div>
         <div class="card-body"><div class="grid">
-          <div class="field c3"><label for="contractDate">Data do contrato</label><input id="contractDate" type="date"></div>
           <div class="field c3"><label for="checkin">Check-in</label><input id="checkin" type="date"></div>
           <div class="field c3"><label for="checkinTime">Hora do check-in</label><input id="checkinTime" type="time" value="07:00"></div>
           <div class="field c3"><label for="checkout">Check-out</label><input id="checkout" type="date"></div>
@@ -152,8 +151,6 @@ html[data-theme="dark"] .hint,html[data-theme="dark"] .topbar p,html[data-theme=
           <div class="grid">
             <div class="field c3"><label for="rentValue">Valor da locação (R$)</label><input id="rentValue" type="number" step="0.01" min="0"></div>
             <div class="field c3"><label for="cleanValue">Taxa de faxina / limpeza (R$)</label><input id="cleanValue" type="number" step="0.01" min="0" value="350"></div>
-            <div class="field c3"><label for="cautionValue">Caução (R$)</label><input id="cautionValue" type="number" step="0.01" min="0" value="2000"></div>
-            <div class="field c3"><label for="commissionPct">Comissão sobre locação (%)</label><input id="commissionPct" type="number" step="0.1" min="0" value="10"></div>
             <div class="summary c4"><span>VALOR TOTAL</span><strong id="totalValue">R$ 0,00</strong></div>
             <div class="summary c4"><span>COMISSÃO</span><strong id="commissionValue">R$ 0,00</strong></div>
             <div class="summary c4"><span>SALDO APÓS RESERVA</span><strong id="balanceValue">R$ 0,00</strong></div>
@@ -185,18 +182,21 @@ html[data-theme="dark"] .hint,html[data-theme="dark"] .topbar p,html[data-theme=
         <div class="card-title"><h2>6. Parâmetros das cláusulas</h2><span>Defaults do documento anexado</span></div>
         <div class="card-body"><div class="grid">
           <div class="field c3"><label for="lateFinePct">Multa por atraso (%)</label><input id="lateFinePct" type="number" step="0.1" value="5"></div>
+          <div class="field c3"><label for="cautionValue">Caução (R$)</label><input id="cautionValue" type="number" step="0.01" min="0" value="2000"></div>
           <div class="field c3"><label for="excessPersonFine">Multa diária por pessoa excedente (R$)</label><input id="excessPersonFine" type="number" step="0.01" value="1000"></div>
           <div class="field c3"><label for="furnitureFine">Multa móveis/armários (R$)</label><input id="furnitureFine" type="number" step="0.01" value="2000"></div>
-          <div class="field c3"><label for="lawyerPct">Honorários advocatícios (%)</label><input id="lawyerPct" type="number" step="0.1" value="20"></div>
+          <div class="field c3"><label for="commissionPct">Comissão sobre locação (%)</label><input id="commissionPct" type="number" step="0.1" min="0" value="10"></div>
           <div class="field c8"><label for="forum">Foro</label><input id="forum" value="Comarca de São Sebastião/SP"></div>
+          <div class="field c3"><label for="lawyerPct">Honorários advocatícios (%)</label><input id="lawyerPct" type="number" step="0.1" value="20"></div>
         </div>
         <div class="notice warning">As cláusulas fixas são reproduzidas a partir do contrato anexado. Revise o conteúdo antes de uma operação real.</div>
         </div>
       </section>
 
       <section class="card">
-        <div class="card-title"><h2>7. Testemunhas</h2><span>Saem no final do PDF</span></div>
+        <div class="card-title"><h2>7. Assinatura e testemunhas</h2><span>Data do contrato e assinaturas</span></div>
         <div class="card-body"><div class="grid">
+          <div class="field c3"><label for="contractDate">Data do contrato</label><input id="contractDate" type="date"></div>
           <div class="field c4"><label for="w1Name">1ª testemunha - nome</label><input id="w1Name"></div><div class="field c4"><label for="w1Rg">RG</label><input id="w1Rg"></div><div class="field c4"><label for="w1Cpf">CPF</label><input id="w1Cpf" class="cpf" maxlength="14"></div>
           <div class="field c4"><label for="w2Name">2ª testemunha - nome</label><input id="w2Name"></div><div class="field c4"><label for="w2Rg">RG</label><input id="w2Rg"></div><div class="field c4"><label for="w2Cpf">CPF</label><input id="w2Cpf" class="cpf" maxlength="14"></div>
         </div></div>
