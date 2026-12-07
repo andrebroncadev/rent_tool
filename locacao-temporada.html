@@ -149,8 +149,8 @@ html[data-theme="dark"] .hint,html[data-theme="dark"] .topbar p,html[data-theme=
         <div class="card-title"><h2>5. Valores e pagamento</h2><span>Cálculo automático</span></div>
         <div class="card-body">
           <div class="grid">
-            <div class="field c3"><label for="rentValue">Valor da locação (R$)</label><input id="rentValue" type="number" step="0.01" min="0"></div>
-            <div class="field c3"><label for="cleanValue">Taxa de faxina / limpeza (R$)</label><input id="cleanValue" type="number" step="0.01" min="0" value="350"></div>
+            <div class="field c3"><label for="rentValue">Valor da locação (R$)</label><input id="rentValue" type="text" inputmode="decimal" autocomplete="off"></div>
+            <div class="field c3"><label for="cleanValue">Taxa de faxina / limpeza (R$)</label><input id="cleanValue" type="text" inputmode="decimal" autocomplete="off" value="350"></div>
             <div class="summary c4"><span>VALOR TOTAL</span><strong id="totalValue">R$ 0,00</strong></div>
             <div class="summary c4"><span>COMISSÃO</span><strong id="commissionValue">R$ 0,00</strong></div>
             <div class="summary c4"><span>SALDO APÓS RESERVA</span><strong id="balanceValue">R$ 0,00</strong></div>
@@ -170,7 +170,7 @@ html[data-theme="dark"] .hint,html[data-theme="dark"] .topbar p,html[data-theme=
               <div class="field"><label for="brokerAccount">Conta</label><input id="brokerAccount"></div>
               <div class="field"><label for="brokerPix">PIX</label><input id="brokerPix"></div>
             </div></div>
-            <div class="field c3"><label for="reservationOwnerValue">Reserva - locador (R$)</label><input id="reservationOwnerValue" type="number" step="0.01" min="0"></div><div class="field c3"><label for="reservationBrokerValue">Reserva - imobiliária (R$)</label><input id="reservationBrokerValue" type="number" step="0.01" min="0"></div><div class="summary c3"><span>RESERVA TOTAL</span><strong id="reservationTotalValue">R$ 0,00</strong></div>
+            <div class="field c3"><label for="reservationOwnerValue">Reserva - locador (R$)</label><input id="reservationOwnerValue" type="text" inputmode="decimal" autocomplete="off"></div><div class="field c3"><label for="reservationBrokerValue">Reserva - imobiliária (R$)</label><input id="reservationBrokerValue" type="text" inputmode="decimal" autocomplete="off"></div><div class="summary c3"><span>RESERVA TOTAL</span><strong id="reservationTotalValue">R$ 0,00</strong></div>
           </div>
           <div class="notice">A reserva entra como paga na data de assinatura. As parcelas aparecem no PDF como PARCELA 1, PARCELA 2 etc.</div>
           <div class="installment-header"><strong>Parcelas adicionais</strong><button type="button" class="btn secondary no-print" id="btnAddInstallment">+ Adicionar parcela</button></div>
@@ -182,9 +182,9 @@ html[data-theme="dark"] .hint,html[data-theme="dark"] .topbar p,html[data-theme=
         <div class="card-title"><h2>6. Parâmetros das cláusulas</h2><span>Defaults do documento anexado</span></div>
         <div class="card-body"><div class="grid">
           <div class="field c3"><label for="lateFinePct">Multa por atraso (%)</label><input id="lateFinePct" type="number" step="0.1" value="5"></div>
-          <div class="field c3"><label for="cautionValue">Caução (R$)</label><input id="cautionValue" type="number" step="0.01" min="0" value="2000"></div>
-          <div class="field c3"><label for="excessPersonFine">Multa diária por pessoa excedente (R$)</label><input id="excessPersonFine" type="number" step="0.01" value="1000"></div>
-          <div class="field c3"><label for="furnitureFine">Multa móveis/armários (R$)</label><input id="furnitureFine" type="number" step="0.01" value="2000"></div>
+          <div class="field c3"><label for="cautionValue">Caução (R$)</label><input id="cautionValue" type="text" inputmode="decimal" autocomplete="off" value="2000"></div>
+          <div class="field c3"><label for="excessPersonFine">Multa diária por pessoa excedente (R$)</label><input id="excessPersonFine" type="text" inputmode="decimal" autocomplete="off" value="1000"></div>
+          <div class="field c3"><label for="furnitureFine">Multa móveis/armários (R$)</label><input id="furnitureFine" type="text" inputmode="decimal" autocomplete="off" value="2000"></div>
           <div class="field c3"><label for="commissionPct">Comissão sobre locação (%)</label><input id="commissionPct" type="number" step="0.1" min="0" value="10"></div>
           <div class="field c8"><label for="forum">Foro</label><input id="forum" value="Comarca de São Sebastião/SP"></div>
           <div class="field c3"><label for="lawyerPct">Honorários advocatícios (%)</label><input id="lawyerPct" type="number" step="0.1" value="20"></div>
@@ -210,7 +210,7 @@ html[data-theme="dark"] .hint,html[data-theme="dark"] .topbar p,html[data-theme=
   </main>
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/docx@9.7.1/dist/index.iife.js"></script>
-  <script src="app.js?v=14"></script>
+  <script src="app.js?v=15"></script>
 
 <script>
 (function(){
