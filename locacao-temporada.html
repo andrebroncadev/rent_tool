@@ -59,8 +59,18 @@ html[data-theme="dark"] .hint,html[data-theme="dark"] .topbar p,html[data-theme=
         <div class="card-title"><h2>1. Locador / proprietário</h2><span>Bloco LOCADOR</span></div>
         <div class="card-body">
           <div class="toggle-row no-print">
-            <button class="pill active" type="button" data-owner-type="pj">Pessoa jurídica</button>
-            <button class="pill" type="button" data-owner-type="pf">Pessoa física</button>
+            <button class="pill active" type="button" data-owner-type="pf">Pessoa física</button>
+            <button class="pill" type="button" data-owner-type="pj">Pessoa jurídica</button>
+          </div>
+
+          <div id="ownerPF">
+            <div class="grid">
+              <div class="field c5"><label for="ownerPfName">Nome completo</label><input id="ownerPfName"></div>
+              <div class="field c4"><label for="ownerPfJob">Profissão</label><input id="ownerPfJob"></div>
+              <div class="field c3"><label for="ownerPfCivil">Estado civil</label><select id="ownerPfCivil"><option>solteiro(a)</option><option>casado(a)</option><option>divorciado(a)</option><option>viúvo(a)</option><option>união estável</option></select></div>
+              <div class="field c3"><label for="ownerPfRg">RG</label><input id="ownerPfRg"></div>
+              <div class="field c5"><label for="ownerPfCpf">CPF</label><input id="ownerPfCpf" class="cpf" maxlength="14"><div id="ownerPfCpfStatus" class="status"></div></div>
+            </div>
           </div>
 
           <div id="ownerPJ">
@@ -70,16 +80,6 @@ html[data-theme="dark"] .hint,html[data-theme="dark"] .topbar p,html[data-theme=
               <div class="field c3"><label for="ownerRep">Representante legal</label><input id="ownerRep"></div>
               <div class="field c3"><label for="ownerRg">RG do representante</label><input id="ownerRg"></div>
               <div class="field c5"><label for="ownerCpf">CPF do representante</label><input id="ownerCpf" class="cpf" maxlength="14"><div id="ownerCpfStatus" class="status"></div></div>
-            </div>
-          </div>
-
-          <div id="ownerPF" class="hidden">
-            <div class="grid">
-              <div class="field c5"><label for="ownerPfName">Nome completo</label><input id="ownerPfName"></div>
-              <div class="field c4"><label for="ownerPfJob">Profissão</label><input id="ownerPfJob"></div>
-              <div class="field c3"><label for="ownerPfCivil">Estado civil</label><select id="ownerPfCivil"><option>solteiro(a)</option><option>casado(a)</option><option>divorciado(a)</option><option>viúvo(a)</option><option>união estável</option></select></div>
-              <div class="field c3"><label for="ownerPfRg">RG</label><input id="ownerPfRg"></div>
-              <div class="field c5"><label for="ownerPfCpf">CPF</label><input id="ownerPfCpf" class="cpf" maxlength="14"><div id="ownerPfCpfStatus" class="status"></div></div>
             </div>
           </div>
 
