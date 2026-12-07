@@ -412,49 +412,23 @@ async function initBancoImobHandoff(){
   const endpoint="https://bancoimob-bronca.vercel.app/api/contract-handoff";
   const status=document.createElement("div");
   status.className="notice";
-  status.textContent="Carregando dados do imóvel do BancoImob…";
-  const ownerCard=document.querySelector("#ownerPF")?.closest(".card");
-  if(ownerCard)ownerCard.querySelector(".card-body")?.appendChild(status);
+  status.textContent="Carregando a referência do imóvel do BancoImob…";
+  const propertyCard=document.querySelector("#propertyStreet")?.closest(".card");
+  if(propertyCard)propertyCard.querySelector(".card-body")?.appendChild(status);
   try{
     const response=await fetch(endpoint+"?action=load&token="+encodeURIComponent(token),{cache:"no-store"});
-    const data=await readHandoffResponse(response,"Falha ao carregar dados do BancoImob");
+    const data=await readHandoffResponse(response,"Falha ao carregar a referência do BancoImob");
     const property=data.property||{};
     $("propertyBairro").value=property.bairro||"";
     $("capacity").value=property.capacity||"";
-    const address=property.contractAddress||{};
-    $("propertyCep").value=address.cep||"";
-    $("propertyStreet").value=address.logradouro||"";
-    $("propertyNumber").value=address.numero||"";
-    $("propertyComp").value=address.complemento||"";
-    $("propertyCondo").value=address.condominio||"";
-    $("propertyCity").value=address.cidade||"";
-    $("propertyUf").value=address.uf||"";
-    const saved=data.ownerProfile||null;
-    if(saved&&typeof saved==="object"){
-      ownerType=saved.ownerType==="pj"?"pj":"pf";
-      document.querySelector('[data-owner-type="'+ownerType+'"]')?.click();
-      Object.entries(saved).forEach(([id,value])=>{if(id!=="ownerType"&&$(id)&&value!==null&&value!==undefined)$(id).value=String(value)});
-      status.textContent="Dados do imóvel e cadastro do proprietário carregados do BancoImob.";
-    }else{
-      status.textContent="Imóvel carregado: "+(property.title||"anúncio BancoImob")+". Cadastro completo do proprietário ainda não existe. Os campos permanecem em branco; proprietário cadastrado no imóvel: "+(data.ownerName||"não informado")+". Preencha e salve para reutilizar nos próximos contratos.";
-    }
-    const save=document.createElement("button");
-    save.type="button";save.className="btn secondary no-print";save.textContent="Salvar dados do proprietário no BancoImob";
-    status.insertAdjacentElement("afterend",save);
-    save.onclick=async()=>{
-      const ids=["ownerPfName","ownerPfJob","ownerPfCivil","ownerPfRg","ownerPfCpf","ownerName","ownerCnpj","ownerRep","ownerRg","ownerCpf","ownerCep","ownerStreet","ownerNumber","ownerComp","ownerBairro","ownerCity","ownerUf","ownerBankCode","ownerAgency","ownerAccountType","ownerAccount","ownerPix"];
-      const details=Object.fromEntries(ids.map(id=>[id,$(id)?.value||""]));
-      save.disabled=true;save.textContent="Salvando…";
-      try{
-        const result=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"save-owner",token,ownerType,details})});
-        const body=await readHandoffResponse(result,"Falha ao salvar cadastro do proprietário");
-        status.textContent="✓ Cadastro do proprietário salvo. Ele será reutilizado nos próximos contratos deste proprietário.";
-        save.textContent="Cadastro salvo no BancoImob";
-      }catch(error){alert(error.message||"Erro ao salvar o proprietário.");save.disabled=false;save.textContent="Salvar dados do proprietário no BancoImob"}
-    };
+    status.textContent="Imóvel vinculado: "+(property.title||"anúncio BancoImob")+". Bairro e capacidade foram importados. Endereço contratual, locador, locatário, valores e condições devem ser preenchidos neste gerador.";
+    const reference=document.createElement("small");
+    reference.className="hint";
+    reference.textContent="Referência do imóvel: "+(property.id||"—")+" · Os dados do contrato permanecem neste Contract Generator.";
+    status.insertAdjacentElement("afterend",reference);
   }catch(error){
     status.classList.add("notice","warning");
-    status.textContent=error.message||"Não foi possível carregar os dados do BancoImob.";
+    status.textContent=error.message||"Não foi possível carregar a referência do BancoImob.";
   }
 }
 initBancoImobHandoff();
