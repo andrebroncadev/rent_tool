@@ -396,6 +396,16 @@ $("btnGerarDocxTop").onclick=()=>saveDocx();
 $("btnLimpar").onclick=()=>{if(confirm("Limpar todos os campos?"))location.reload()};
 
 
+async function readHandoffResponse(response,operation){
+  const raw=await response.text();
+  let data=null;
+  try{data=raw?JSON.parse(raw):{}}catch{
+    const excerpt=raw.replace(/\s+/g," ").slice(0,220);
+    throw new Error(operation+" — o servidor respondeu em formato inesperado (HTTP "+response.status+"). "+(excerpt||"Resposta vazia."));
+  }
+  if(!response.ok)throw new Error(data?.error||data?.message||operation+" (HTTP "+response.status+").");
+  return data;
+}
 async function initBancoImobHandoff(){
   const token=new URLSearchParams(location.search).get("handoff");
   if(!token)return;
@@ -407,8 +417,7 @@ async function initBancoImobHandoff(){
   if(ownerCard)ownerCard.querySelector(".card-body")?.appendChild(status);
   try{
     const response=await fetch(endpoint+"?action=load&token="+encodeURIComponent(token),{cache:"no-store"});
-    const data=await response.json();
-    if(!response.ok)throw new Error(data.error||"Não foi possível carregar os dados do BancoImob.");
+    const data=await readHandoffResponse(response,"Falha ao carregar dados do BancoImob");
     const property=data.property||{};
     $("propertyBairro").value=property.bairro||"";
     $("capacity").value=property.capacity||"";
@@ -438,8 +447,7 @@ async function initBancoImobHandoff(){
       save.disabled=true;save.textContent="Salvando…";
       try{
         const result=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"save-owner",token,ownerType,details})});
-        const body=await result.json();
-        if(!result.ok)throw new Error(body.error||"Não foi possível salvar o cadastro.");
+        const body=await readHandoffResponse(result,"Falha ao salvar cadastro do proprietário");
         status.textContent="✓ Cadastro do proprietário salvo. Ele será reutilizado nos próximos contratos deste proprietário.";
         save.textContent="Cadastro salvo no BancoImob";
       }catch(error){alert(error.message||"Erro ao salvar o proprietário.");save.disabled=false;save.textContent="Salvar dados do proprietário no BancoImob"}
