@@ -395,3 +395,51 @@ $("btnGerarDocx").onclick=()=>saveDocx();
 $("btnGerarDocxTop").onclick=()=>saveDocx();
 $("btnLimpar").onclick=()=>{if(confirm("Limpar todos os campos?"))location.reload()};
 
+
+async function initBancoImobHandoff(){
+  const token=new URLSearchParams(location.search).get("handoff");
+  if(!token)return;
+  const endpoint="https://bancoimob-bronca.vercel.app/api/contract-handoff";
+  const status=document.createElement("div");
+  status.className="notice";
+  status.textContent="Carregando dados do imóvel do BancoImob…";
+  const ownerCard=document.querySelector("#ownerPF")?.closest(".card");
+  if(ownerCard)ownerCard.querySelector(".card-body")?.appendChild(status);
+  try{
+    const response=await fetch(endpoint+"?action=load&token="+encodeURIComponent(token),{cache:"no-store"});
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error||"Não foi possível carregar os dados do BancoImob.");
+    const property=data.property||{};
+    $("propertyBairro").value=property.bairro||"";
+    $("capacity").value=property.capacity||"";
+    const saved=data.ownerProfile||null;
+    if(saved&&typeof saved==="object"){
+      ownerType=saved.ownerType==="pj"?"pj":"pf";
+      document.querySelector('[data-owner-type="'+ownerType+'"]')?.click();
+      Object.entries(saved).forEach(([id,value])=>{if(id!=="ownerType"&&$(id)&&value!==null&&value!==undefined)$(id).value=String(value)});
+      status.textContent="Dados do imóvel e cadastro do proprietário carregados do BancoImob.";
+    }else{
+      $("ownerPfName").value=data.ownerName||"";
+      status.textContent="Imóvel carregado: "+(property.title||"anúncio BancoImob")+". O cadastro do proprietário ainda está vazio. Preencha os dados abaixo e salve para reutilizá-los nos próximos contratos.";
+    }
+    const save=document.createElement("button");
+    save.type="button";save.className="btn secondary no-print";save.textContent="Salvar dados do proprietário no BancoImob";
+    status.insertAdjacentElement("afterend",save);
+    save.onclick=async()=>{
+      const ids=["ownerPfName","ownerPfJob","ownerPfCivil","ownerPfRg","ownerPfCpf","ownerName","ownerCnpj","ownerRep","ownerRg","ownerCpf","ownerCep","ownerStreet","ownerNumber","ownerComp","ownerBairro","ownerCity","ownerUf","ownerBankCode","ownerAgency","ownerAccountType","ownerAccount","ownerPix"];
+      const details=Object.fromEntries(ids.map(id=>[id,$(id)?.value||""]));
+      save.disabled=true;save.textContent="Salvando…";
+      try{
+        const result=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"save-owner",token,ownerType,details})});
+        const body=await result.json();
+        if(!result.ok)throw new Error(body.error||"Não foi possível salvar o cadastro.");
+        status.textContent="✓ Cadastro do proprietário salvo. Ele será reutilizado nos próximos contratos deste proprietário.";
+        save.textContent="Cadastro salvo no BancoImob";
+      }catch(error){alert(error.message||"Erro ao salvar o proprietário.");save.disabled=false;save.textContent="Salvar dados do proprietário no BancoImob"}
+    };
+  }catch(error){
+    status.classList.add("notice","warning");
+    status.textContent=error.message||"Não foi possível carregar os dados do BancoImob.";
+  }
+}
+initBancoImobHandoff();
