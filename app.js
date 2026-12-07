@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id);
 const fmt=new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"});
-let ownerType="pj",seq=0,currentLogo=null;
+let ownerType="pf",seq=0,currentLogo=null;
 
 function d(s){return(s||"").replace(/\D/g,"")}
 function v(i){const e=$(i);return e?(e.value||"").trim():""}
