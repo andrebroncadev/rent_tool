@@ -1,6 +1,8 @@
 const $=id=>document.getElementById(id);
 const fmt=new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"});
 let ownerType="pf",seq=0,currentLogo=null;
+const HANDOFF_ENDPOINT="https://bancoimob-bronca.vercel.app/api/contract-handoff";
+let handoffToken=null,previewWindow=null;
 
 function d(s){return(s||"").replace(/\D/g,"")}
 function v(i){const e=$(i);return e?(e.value||"").trim():""}
@@ -389,7 +391,7 @@ async function saveDocx(){
 }
 async function preview(){
   if(!window.jspdf||!window.jspdf.jsPDF)return alert("O motor de PDF não foi carregado.");
-  const w=window.open("about:blank","_blank");
+  const w=previewWindow||window.open("about:blank","_blank");previewWindow=null;
   if(!w)return alert("Permita pop-ups para visualizar o contrato.");
   try{
     const blob=await pdf(true),url=URL.createObjectURL(blob);
@@ -397,10 +399,10 @@ async function preview(){
     setTimeout(()=>URL.revokeObjectURL(url),60000);
   }catch(e){w.close();alert(e.message||"Não foi possível gerar a pré-visualização.")}
 }
-["btnGerarTop","btnGerarBottom"].forEach(id=>$(id).onclick=()=>pdf(false));
-$("btnPreview").onclick=preview;
-$("btnGerarDocx").onclick=()=>saveDocx();
-$("btnGerarDocxTop").onclick=()=>saveDocx();
+["btnGerarTop","btnGerarBottom"].forEach(id=>$(id).onclick=()=>saveOwnerAndRun(()=>pdf(false)));
+$("btnPreview").onclick=()=>{previewWindow=window.open("about:blank","_blank");saveOwnerAndRun(preview);};
+$("btnGerarDocx").onclick=()=>saveOwnerAndRun(saveDocx);
+$("btnGerarDocxTop").onclick=()=>saveOwnerAndRun(saveDocx);
 $("btnLimpar").onclick=()=>{if(confirm("Limpar todos os campos?"))location.reload()};
 
 
@@ -414,10 +416,51 @@ async function readHandoffResponse(response,operation){
   if(!response.ok)throw new Error(data?.error||data?.message||operation+" (HTTP "+response.status+").");
   return data;
 }
+
+function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function collectOwner(){
+  const o={kind:ownerType};
+  if(ownerType==="pj"){o.name=v("ownerName");o.cnpj=v("ownerCnpj");o.repName=v("ownerRep");o.repRg=v("ownerRg");o.repCpf=v("ownerCpf");}
+  else{o.name=v("ownerPfName");o.civil=v("ownerPfCivil");o.job=v("ownerPfJob");o.rg=v("ownerPfRg");o.cpf=v("ownerPfCpf");}
+  o.cep=v("ownerCep");o.street=v("ownerStreet");o.number=v("ownerNumber");o.comp=v("ownerComp");o.bairro=v("ownerBairro");o.city=v("ownerCity");o.uf=v("ownerUf");
+  o.bankCode=v("ownerBankCode");o.agency=v("ownerAgency");o.accountType=v("ownerAccountType");o.account=v("ownerAccount");o.pix=v("ownerPix");
+  return o;
+}
+function showSaveOwnerModal(owners){
+  return new Promise(resolve=>{
+    const ov=document.createElement("div");
+    ov.className="cg-overlay";
+    ov.innerHTML='<div class="cg-modal" role="dialog" aria-modal="true"><h2>Salvar dados do locador</h2><p>Os dados deste proprietário serão salvos no BancoImob para pré-preencher os próximos contratos. Ele já é um proprietário cadastrado no BancoImob?</p><div class="cg-owner-list">'+(owners.length?owners.map(o=>'<button type="button" class="cg-owner-btn" data-key="'+esc(o.ownerKey)+'">'+esc(o.ownerName)+'</button>').join(''):'<p class="hint">Nenhum proprietário cadastrado no BancoImob ainda.</p>')+'</div><div class="cg-actions"><button type="button" class="btn primary" data-act="new">Criar proprietário novo</button><button type="button" class="btn secondary" data-act="skip">Gerar sem salvar</button></div></div>';
+    ov.querySelectorAll(".cg-owner-btn").forEach(b=>b.onclick=()=>{ov.remove();resolve({mode:"link",ownerKey:b.dataset.key})});
+    ov.querySelector('[data-act="new"]').onclick=()=>{ov.remove();resolve({mode:"new"})};
+    ov.querySelector('[data-act="skip"]').onclick=()=>{ov.remove();resolve({mode:"skip"})};
+    ov.onclick=e=>{if(e.target===ov){ov.remove();resolve({mode:"skip"})}};
+    document.body.appendChild(ov);
+  });
+}
+async function saveOwnerAndRun(run){
+  if(!handoffToken){run();return;}
+  const owner=collectOwner();
+  if(!owner.name){run();return;}
+  let owners=[];
+  try{
+    const r=await fetch(HANDOFF_ENDPOINT+"?action=owners&token="+encodeURIComponent(handoffToken),{cache:"no-store"});
+    owners=(await readHandoffResponse(r,"Falha ao listar proprietários do BancoImob")).owners||[];
+  }catch(e){owners=[];}
+  const choice=await showSaveOwnerModal(owners);
+  if(choice.mode==="skip"){run();return;}
+  try{
+    const r=await fetch(HANDOFF_ENDPOINT,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"save-owner",token:handoffToken,owner,linkOwnerKey:choice.mode==="link"?choice.ownerKey:""})});
+    await readHandoffResponse(r,"Falha ao salvar os dados do proprietário");
+  }catch(e){alert((e.message||"Não foi possível salvar os dados do proprietário no BancoImob.")+" O contrato será gerado mesmo assim.");}
+  run();
+}
+
 async function initBancoImobHandoff(){
   const token=new URLSearchParams(location.search).get("handoff");
   if(!token)return;
-  const endpoint="https://bancoimob-bronca.vercel.app/api/contract-handoff";
+  handoffToken=token;
+  const endpoint=HANDOFF_ENDPOINT;
   const status=document.createElement("div");
   status.className="notice";
   status.textContent="Carregando a referência do imóvel do BancoImob…";
@@ -429,7 +472,50 @@ async function initBancoImobHandoff(){
     const property=data.property||{};
     $("propertyBairro").value=property.bairro||"";
     $("capacity").value=property.capacity||"";
-    status.textContent="Imóvel vinculado: "+(property.title||"anúncio BancoImob")+". Bairro e capacidade foram importados. Endereço contratual, locador, locatário, valores e condições devem ser preenchidos neste gerador.";
+    const profile=data.ownerProfile||null, pDetails=data.propertyDetails||null;
+    if(profile){
+      if(profile.kind==="PJ")document.querySelector('[data-owner-type="pj"]')?.click();
+      if(profile.kind==="PJ"){
+        $("ownerName").value=data.ownerName||"";
+        $("ownerCnpj").value=profile.cnpj||"";
+        $("ownerRep").value=profile.repName||"";
+        $("ownerRg").value=profile.repRg||profile.rg||"";
+        $("ownerCpf").value=cpfMask(profile.repCpf||profile.cpf||"");
+      }else{
+        $("ownerPfName").value=data.ownerName||"";
+        if(profile.civil)$("ownerPfCivil").value=profile.civil;
+        $("ownerPfJob").value=profile.job||"";
+        $("ownerPfRg").value=profile.rg||"";
+        $("ownerPfCpf").value=cpfMask(profile.cpf||"");
+      }
+      $("ownerCep").value=cepMask(profile.cep||"");
+      $("ownerStreet").value=profile.street||"";
+      $("ownerNumber").value=profile.number||"";
+      $("ownerComp").value=profile.comp||"";
+      $("ownerBairro").value=profile.bairro||"";
+      $("ownerCity").value=profile.city||"";
+      $("ownerUf").value=profile.uf||"";
+      if(profile.bankCode)$("ownerBankCode").value=profile.bankCode;
+      $("ownerAgency").value=profile.agency||"";
+      if(profile.accountType)$("ownerAccountType").value=profile.accountType;
+      $("ownerAccount").value=profile.account||"";
+      $("ownerPix").value=profile.pix||"";
+    }else if(data.ownerName){
+      $("ownerPfName").value=data.ownerName;
+    }
+    if(pDetails){
+      $("propertyCep").value=cepMask(pDetails.cep||"");
+      $("propertyStreet").value=pDetails.logradouro||"";
+      $("propertyNumber").value=pDetails.numero||"";
+      $("propertyComp").value=pDetails.complemento||"";
+      $("propertyCondo").value=pDetails.condominio||"";
+      $("propertyCity").value=pDetails.cidade||"";
+      $("propertyUf").value=pDetails.uf||"";
+    }
+    const filled=[];
+    if(profile)filled.push("locador completo");
+    if(pDetails)filled.push("endereço do imóvel");
+    status.textContent="Imóvel vinculado: "+(property.title||"anúncio BancoImob")+". Importado do BancoImob: bairro e capacidade"+(filled.length?", "+filled.join(" e "):"")+"."+(profile?"":" O proprietário ainda não tem dados contratuais cadastrados — preencha o locador aqui; os dados serão salvos no BancoImob ao gerar o contrato.")+" Locatário, valores e condições devem ser preenchidos neste gerador.";
     const reference=document.createElement("small");
     reference.className="hint";
     reference.textContent="Referência do imóvel: "+(property.id||"—")+" · Os dados do contrato permanecem neste Contract Generator.";

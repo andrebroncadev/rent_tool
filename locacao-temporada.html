@@ -84,13 +84,13 @@ html[data-theme="dark"] .hint,html[data-theme="dark"] .topbar p,html[data-theme=
           </div>
 
           <div class="grid address-grid">
+            <div class="field c3"><label for="ownerCep">CEP</label><input id="ownerCep" class="cep" maxlength="9"></div>
             <div class="field c6"><label for="ownerStreet">Rua / logradouro</label><input id="ownerStreet"></div>
             <div class="field c3"><label for="ownerNumber">Número</label><input id="ownerNumber"></div>
             <div class="field c4"><label for="ownerComp">Complemento</label><input id="ownerComp"></div>
             <div class="field c4"><label for="ownerBairro">Bairro</label><input id="ownerBairro"></div>
             <div class="field c3"><label for="ownerCity">Cidade</label><input id="ownerCity"></div>
             <div class="field c1"><label for="ownerUf">UF</label><input id="ownerUf" maxlength="2"></div>
-            <div class="field c3"><label for="ownerCep">CEP</label><input id="ownerCep" class="cep" maxlength="9"></div>
           </div>
           <small class="hint">Ao sair do CEP, rua, bairro, cidade e UF são preenchidos automaticamente.</small>
         </div>
@@ -105,13 +105,18 @@ html[data-theme="dark"] .hint,html[data-theme="dark"] .topbar p,html[data-theme=
             <div class="field c3"><label for="tenantJob">Profissão</label><input id="tenantJob"></div>
             <div class="field c3"><label for="tenantRg">RG</label><input id="tenantRg"></div>
             <div class="field c4"><label for="tenantCpf">CPF</label><input id="tenantCpf" class="cpf" maxlength="14"><div id="tenantCpfStatus" class="status"></div></div>
+          </div>
+          <div class="grid address-grid">
+            <div class="field c3"><label for="tenantCep">CEP</label><input id="tenantCep" class="cep" maxlength="9"></div>
             <div class="field c6"><label for="tenantStreet">Rua / logradouro</label><input id="tenantStreet"></div>
             <div class="field c3"><label for="tenantNumber">Número</label><input id="tenantNumber"></div>
             <div class="field c4"><label for="tenantComp">Complemento</label><input id="tenantComp"></div>
             <div class="field c4"><label for="tenantBairro">Bairro</label><input id="tenantBairro"></div>
             <div class="field c3"><label for="tenantCity">Cidade</label><input id="tenantCity"></div>
             <div class="field c1"><label for="tenantUf">UF</label><input id="tenantUf" maxlength="2"></div>
-            <div class="field c3"><label for="tenantCep">CEP</label><input id="tenantCep" class="cep" maxlength="9"></div>
+          </div>
+          <small class="hint">Ao sair do CEP, rua, bairro, cidade e UF são preenchidos automaticamente.</small>
+          <div class="grid">
             <div class="field c3"><label for="tenantEmail">E-mail (contato)</label><input id="tenantEmail" type="email"></div>
             <div class="field c2"><label for="tenantPhone">Telefone (contato)</label><input id="tenantPhone"></div>
           </div>
@@ -120,15 +125,18 @@ html[data-theme="dark"] .hint,html[data-theme="dark"] .topbar p,html[data-theme=
 
       <section class="card">
         <div class="card-title"><h2>3. Imóvel</h2><span>Endereço e capacidade</span></div>
-        <div class="card-body"><div class="grid">
+        <div class="card-body"><div class="grid address-grid">
+          <div class="field c3"><label for="propertyCep">CEP</label><input id="propertyCep" class="cep" maxlength="9"></div>
           <div class="field c6"><label for="propertyStreet">Rua / logradouro</label><input id="propertyStreet"></div>
           <div class="field c3"><label for="propertyNumber">Número</label><input id="propertyNumber"></div>
           <div class="field c4"><label for="propertyComp">Complemento</label><input id="propertyComp"></div>
           <div class="field c4"><label for="propertyBairro">Bairro</label><input id="propertyBairro"></div>
           <div class="field c5"><label for="propertyCity">Cidade</label><input id="propertyCity"></div>
           <div class="field c2"><label for="propertyUf">UF</label><input id="propertyUf" maxlength="2"></div>
-          <div class="field c3"><label for="propertyCep">CEP</label><input id="propertyCep" class="cep" maxlength="9"></div>
           <div class="field c4"><label for="propertyCondo">Condomínio / empreendimento</label><input id="propertyCondo"></div>
+        </div>
+        <small class="hint">Ao sair do CEP, rua, bairro, cidade e UF são preenchidos automaticamente.</small>
+        <div class="grid">
           <div class="field c5"><label for="capacity">Capacidade máxima de pessoas</label><input id="capacity" type="number" min="1" value="10"></div>
         </div></div>
       </section>
@@ -210,7 +218,7 @@ html[data-theme="dark"] .hint,html[data-theme="dark"] .topbar p,html[data-theme=
   </main>
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/docx@9.7.1/dist/index.iife.js"></script>
-  <script src="app.js?v=15"></script>
+  <script src="app.js?v=16"></script>
 
 <script>
 (function(){

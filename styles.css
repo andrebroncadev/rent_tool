@@ -41,3 +41,16 @@ html[data-theme="dark"] .btn.secondary,html[data-theme="dark"] .pill{background:
 html[data-theme="dark"] .pill.active{background:#41434a;border-color:var(--theme-gold);color:var(--theme-text)}
 html[data-theme="dark"] .hint,html[data-theme="dark"] .topbar p,html[data-theme="dark"] .card-title span{color:var(--theme-muted)}
 
+/* MODAL SALVAR LOCADOR (handoff BancoImob) */
+.cg-overlay{position:fixed;inset:0;background:rgba(20,26,30,.55);display:flex;align-items:flex-start;justify-content:center;padding:24px 14px;z-index:50;overflow-y:auto}
+.cg-modal{background:#fff;color:#202428;border-radius:13px;max-width:520px;width:100%;padding:20px;box-shadow:0 18px 50px rgba(0,0,0,.25)}
+.cg-modal h2{margin:0 0 8px;font-size:17px}
+.cg-modal p{margin:0 0 12px;font-size:13px;line-height:1.5;color:#394149}
+.cg-owner-list{display:grid;gap:8px;margin-bottom:14px}
+.cg-owner-btn{text-align:left;background:#f4f7f5;border:1px solid #d7dee3;border-radius:9px;padding:11px 12px;font:inherit;font-weight:700;cursor:pointer;color:#202428}
+.cg-owner-btn:hover{border-color:#17324f}
+.cg-actions{display:flex;gap:8px;flex-wrap:wrap}
+.cg-actions .btn{flex:1}
+html[data-theme="dark"] .cg-modal{background:var(--theme-surface,#25272a);color:var(--theme-text,#e8e8e8)}
+html[data-theme="dark"] .cg-modal p{color:var(--theme-muted,#a9adb3)}
+html[data-theme="dark"] .cg-owner-btn{background:var(--theme-surface-2,#2e3036);border-color:var(--theme-line,#3a3d44);color:var(--theme-text,#e8e8e8)}
