@@ -2,6 +2,7 @@ const $=id=>document.getElementById(id);
 const fmt=new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"});
 let ownerType="pf",seq=0,currentLogo=null;
 const HANDOFF_ENDPOINT="https://bancoimob-bronca.vercel.app/api/contract-handoff";
+const BANCOIMOB_BASE="https://bancoimob-bronca.vercel.app";
 let handoffToken=null,previewWindow=null;
 
 function d(s){return(s||"").replace(/\D/g,"")}
@@ -480,7 +481,7 @@ async function initBancoImobHandoff(){
   handoffToken=token;
   const endpoint=HANDOFF_ENDPOINT;
   const status=document.createElement("div");
-  status.className="notice";
+  status.className="handoff-reference";
   status.textContent="Carregando a referência do imóvel do BancoImob…";
   const propertyCard=document.querySelector("#propertyStreet")?.closest(".card");
   if(propertyCard)propertyCard.querySelector(".card-body")?.appendChild(status);
@@ -488,8 +489,6 @@ async function initBancoImobHandoff(){
     const response=await fetch(endpoint+"?action=load&token="+encodeURIComponent(token),{cache:"no-store"});
     const data=await readHandoffResponse(response,"Falha ao carregar a referência do BancoImob");
     const property=data.property||{};
-    $("propertyBairro").value=property.bairro||"";
-    $("capacity").value=property.capacity||"";
     const profile=data.ownerProfile||null, pDetails=data.propertyDetails||null;
     if(profile){
       if(profile.kind==="PJ")document.querySelector('[data-owner-type="pj"]')?.click();
@@ -538,17 +537,10 @@ async function initBancoImobHandoff(){
       $("brokerAccount").value=agency.account||"";
       $("brokerPix").value=agency.pix||"";
     }
-    const filled=[];
-    if(profile)filled.push("locador completo");
-    if(pDetails)filled.push("endereço do imóvel");
-    if(agency)filled.push("dados bancários da imobiliária");
-    status.textContent="Imóvel vinculado: "+(property.title||"anúncio BancoImob")+". Importado do BancoImob: bairro e capacidade"+(filled.length?", "+filled.join(" e "):"")+"."+(profile?"":" O proprietário ainda não tem dados contratuais cadastrados — preencha o locador aqui; locador, endereço do imóvel e dados bancários da imobiliária serão salvos no BancoImob ao gerar o contrato.")+" Locatário, valores e condições devem ser preenchidos neste gerador.";
-    const reference=document.createElement("small");
-    reference.className="hint";
-    reference.textContent="Referência do imóvel: "+(property.id||"—")+" · Os dados do contrato permanecem neste Contract Generator.";
-    status.insertAdjacentElement("afterend",reference);
+    const nickname=property.title||"anúncio BancoImob";
+    const adUrl=property.id?BANCOIMOB_BASE+"/imovel/"+encodeURIComponent(property.id):"";
+    status.innerHTML="Referência do imóvel: "+(adUrl?'<a href="'+esc(adUrl)+'" target="_blank" rel="noopener">'+esc(nickname)+"</a>":esc(nickname))+" · Os dados do contrato permanecem neste Contract Generator.";
   }catch(error){
-    status.classList.add("notice","warning");
     status.textContent=error.message||"Não foi possível carregar a referência do BancoImob.";
   }
 }
