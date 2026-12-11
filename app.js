@@ -426,11 +426,17 @@ function collectOwner(){
   o.bankCode=v("ownerBankCode");o.agency=v("ownerAgency");o.accountType=v("ownerAccountType");o.account=v("ownerAccount");o.pix=v("ownerPix");
   return o;
 }
+function collectPropertyDetails(){
+  return {cep:v("propertyCep"),logradouro:v("propertyStreet"),numero:v("propertyNumber"),complemento:v("propertyComp"),condominio:v("propertyCondo"),cidade:v("propertyCity"),uf:v("propertyUf")};
+}
+function collectAgency(){
+  return {bankCode:v("brokerBankCode"),agency:v("brokerAgency"),accountType:v("brokerAccountType"),account:v("brokerAccount"),pix:v("brokerPix")};
+}
 function showSaveOwnerModal(owners){
   return new Promise(resolve=>{
     const ov=document.createElement("div");
     ov.className="cg-overlay";
-    ov.innerHTML='<div class="cg-modal" role="dialog" aria-modal="true"><h2>Salvar dados do locador</h2><p>Os dados deste proprietário serão salvos no BancoImob para pré-preencher os próximos contratos. Ele já é um proprietário cadastrado no BancoImob?</p><div class="cg-owner-list">'+(owners.length?owners.map(o=>'<button type="button" class="cg-owner-btn" data-key="'+esc(o.ownerKey)+'">'+esc(o.ownerName)+'</button>').join(''):'<p class="hint">Nenhum proprietário cadastrado no BancoImob ainda.</p>')+'</div><div class="cg-actions"><button type="button" class="btn primary" data-act="new">Criar proprietário novo</button><button type="button" class="btn secondary" data-act="skip">Gerar sem salvar</button></div></div>';
+    ov.innerHTML='<div class="cg-modal" role="dialog" aria-modal="true"><h2>Salvar dados do contrato</h2><p>Os dados do locador, o endereço do imóvel e os dados bancários da imobiliária serão salvos no BancoImob para pré-preencher os próximos contratos. Este locador já é um proprietário cadastrado no BancoImob?</p><div class="cg-owner-list">'+(owners.length?owners.map(o=>'<button type="button" class="cg-owner-btn" data-key="'+esc(o.ownerKey)+'">'+esc(o.ownerName)+'</button>').join(''):'<p class="hint">Nenhum proprietário cadastrado no BancoImob ainda.</p>')+'</div><div class="cg-actions"><button type="button" class="btn primary" data-act="new">Criar proprietário novo</button><button type="button" class="btn secondary" data-act="skip">Gerar sem salvar</button></div></div>';
     ov.querySelectorAll(".cg-owner-btn").forEach(b=>b.onclick=()=>{ov.remove();resolve({mode:"link",ownerKey:b.dataset.key})});
     ov.querySelector('[data-act="new"]').onclick=()=>{ov.remove();resolve({mode:"new"})};
     ov.querySelector('[data-act="skip"]').onclick=()=>{ov.remove();resolve({mode:"skip"})};
@@ -438,10 +444,24 @@ function showSaveOwnerModal(owners){
     document.body.appendChild(ov);
   });
 }
+/* Salva tudo do contrato atual no BancoImob, EXCETO locatário, valores e
+ * datas: locador, endereço contratual do imóvel e dados bancários da
+ * imobiliária. Falhas parciais voltam como avisos; o contrato é gerado
+ * mesmo assim. */
+async function saveContractData(owner,linkOwnerKey){
+  const body={action:"save-contract",token:handoffToken,owner,linkOwnerKey:linkOwnerKey||"",propertyDetails:collectPropertyDetails(),agency:collectAgency()};
+  const r=await fetch(HANDOFF_ENDPOINT,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const data=await readHandoffResponse(r,"Falha ao salvar os dados do contrato");
+  if(data.warnings&&data.warnings.length)alert(data.warnings.join(" ")+" O contrato será gerado mesmo assim.");
+}
 async function saveOwnerAndRun(run){
   if(!handoffToken){run();return;}
   const owner=collectOwner();
-  if(!owner.name){run();return;}
+  if(!owner.name){
+    try{await saveContractData(owner,"");}
+    catch(e){alert((e.message||"Não foi possível salvar os dados do contrato no BancoImob.")+" O contrato será gerado mesmo assim.");}
+    run();return;
+  }
   let owners=[];
   try{
     const r=await fetch(HANDOFF_ENDPOINT+"?action=owners&token="+encodeURIComponent(handoffToken),{cache:"no-store"});
@@ -449,10 +469,8 @@ async function saveOwnerAndRun(run){
   }catch(e){owners=[];}
   const choice=await showSaveOwnerModal(owners);
   if(choice.mode==="skip"){run();return;}
-  try{
-    const r=await fetch(HANDOFF_ENDPOINT,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"save-owner",token:handoffToken,owner,linkOwnerKey:choice.mode==="link"?choice.ownerKey:""})});
-    await readHandoffResponse(r,"Falha ao salvar os dados do proprietário");
-  }catch(e){alert((e.message||"Não foi possível salvar os dados do proprietário no BancoImob.")+" O contrato será gerado mesmo assim.");}
+  try{await saveContractData(owner,choice.mode==="link"?choice.ownerKey:"");}
+  catch(e){alert((e.message||"Não foi possível salvar os dados do contrato no BancoImob.")+" O contrato será gerado mesmo assim.");}
   run();
 }
 
@@ -512,10 +530,19 @@ async function initBancoImobHandoff(){
       $("propertyCity").value=pDetails.cidade||"";
       $("propertyUf").value=pDetails.uf||"";
     }
+    const agency=data.agencyProfile||null;
+    if(agency){
+      if(agency.bankCode)$("brokerBankCode").value=agency.bankCode;
+      $("brokerAgency").value=agency.agency||"";
+      if(agency.accountType)$("brokerAccountType").value=agency.accountType;
+      $("brokerAccount").value=agency.account||"";
+      $("brokerPix").value=agency.pix||"";
+    }
     const filled=[];
     if(profile)filled.push("locador completo");
     if(pDetails)filled.push("endereço do imóvel");
-    status.textContent="Imóvel vinculado: "+(property.title||"anúncio BancoImob")+". Importado do BancoImob: bairro e capacidade"+(filled.length?", "+filled.join(" e "):"")+"."+(profile?"":" O proprietário ainda não tem dados contratuais cadastrados — preencha o locador aqui; os dados serão salvos no BancoImob ao gerar o contrato.")+" Locatário, valores e condições devem ser preenchidos neste gerador.";
+    if(agency)filled.push("dados bancários da imobiliária");
+    status.textContent="Imóvel vinculado: "+(property.title||"anúncio BancoImob")+". Importado do BancoImob: bairro e capacidade"+(filled.length?", "+filled.join(" e "):"")+"."+(profile?"":" O proprietário ainda não tem dados contratuais cadastrados — preencha o locador aqui; locador, endereço do imóvel e dados bancários da imobiliária serão salvos no BancoImob ao gerar o contrato.")+" Locatário, valores e condições devem ser preenchidos neste gerador.";
     const reference=document.createElement("small");
     reference.className="hint";
     reference.textContent="Referência do imóvel: "+(property.id||"—")+" · Os dados do contrato permanecem neste Contract Generator.";
