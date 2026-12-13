@@ -597,7 +597,7 @@ async function initBancoImobHandoff(){
 }
 initBancoImobHandoff();
 
-/* Revisão guiada: começa após o carregamento e para no primeiro gesto manual. */
+/* Revisão guiada: vai até Valores e para para a conferência manual. */
 (function autoReviewScroll(){
   let frame=0,cancelled=false;
   const events=["wheel","touchstart","pointerdown","keydown"];
@@ -610,12 +610,19 @@ initBancoImobHandoff();
   events.forEach(type=>window.addEventListener(type,cancel,{capture:true,passive:true}));
   function start(){
     if(cancelled||window.matchMedia("(prefers-reduced-motion: reduce)").matches)return;
-    const startY=window.scrollY,begin=performance.now(),duration=22000;
+    const target=document.querySelector("#sec-valores");
+    if(!target)return;
+    const startY=window.scrollY;
+    const targetY=Math.max(startY,target.getBoundingClientRect().top+window.scrollY-18);
+    const distance=targetY-startY;
+    if(distance<=0)return;
+    const duration=Math.min(22000,Math.max(7000,distance*18));
+    const begin=performance.now();
     const step=now=>{
       if(cancelled)return;
       const progress=Math.min(1,(now-begin)/duration);
-      const max=Math.max(0,document.documentElement.scrollHeight-window.innerHeight);
-      window.scrollTo(0,Math.round(startY+(max-startY)*progress));
+      const eased=progress<0.5?2*progress*progress:1-Math.pow(-2*progress+2,2)/2;
+      window.scrollTo(0,Math.round(startY+distance*eased));
       if(progress<1)frame=requestAnimationFrame(step);
       else events.forEach(type=>window.removeEventListener(type,cancel,true));
     };
