@@ -401,7 +401,7 @@ async function preview(){
   }catch(e){w.close();alert(e.message||"Não foi possível gerar a pré-visualização.")}
 }
 ["btnGerarTop","btnGerarBottom"].forEach(id=>$(id).onclick=()=>saveOwnerAndRun(()=>pdf(false)));
-$("btnPreview").onclick=()=>{previewWindow=window.open("about:blank","_blank");saveOwnerAndRun(preview);};
+$("btnPreview").onclick=()=>{previewWindow=window.open("about:blank","_blank");saveOwnerAndRun(preview,{preview:true});};
 $("btnGerarDocx").onclick=()=>saveOwnerAndRun(saveDocx);
 $("btnGerarDocxTop").onclick=()=>saveOwnerAndRun(saveDocx);
 $("btnLimpar").onclick=()=>{if(confirm("Limpar todos os campos?"))location.reload()};
@@ -445,21 +445,36 @@ function showSaveOwnerModal(owners){
     document.body.appendChild(ov);
   });
 }
-/* Salva tudo do contrato atual no BancoImob, EXCETO locatário, valores e
- * datas: locador, endereço contratual do imóvel e dados bancários da
- * imobiliária. Falhas parciais voltam como avisos; o contrato é gerado
- * mesmo assim. */
-async function saveContractData(owner,linkOwnerKey){
-  const body={action:"save-contract",token:handoffToken,owner,linkOwnerKey:linkOwnerKey||"",propertyDetails:collectPropertyDetails(),agency:collectAgency()};
+/* Reserva do contrato gerado: entrada, saída, locatário e valor total
+ * (locação + limpeza) para o BancoImob bloquear as datas no calendário.
+ * Só com datas válidas e locatário; pré-visualização não bloqueia. */
+function collectReserva(){
+  const inicio=v("checkin"),fim=v("checkout"),nome=v("tenantName");
+  if(!inicio||!fim||fim<=inicio||!nome)return null;
+  const total=(moneyValue("rentValue")||0)+(moneyValue("cleanValue")||0);
+  return {data_inicio:inicio,data_fim:fim,cliente_nome:nome,valor:total>0?total:null};
+}
+/* Salva os dados reutilizáveis do contrato no BancoImob (locador, endereço
+ * contratual do imóvel e dados bancários da imobiliária — nunca
+ * locatário/valor/data nesses dados) e, ao gerar de verdade, manda a
+ * reserva para bloquear o calendário. Falhas parciais voltam como avisos;
+ * o contrato é gerado mesmo assim. */
+async function saveContractData(owner,linkOwnerKey,opts){
+  const o=opts||{};
+  const body={action:"save-contract",token:handoffToken,owner:owner||{},linkOwnerKey:linkOwnerKey||""};
+  if(o.saveData!==false){body.propertyDetails=collectPropertyDetails();body.agency=collectAgency();}
+  if(o.reserva)body.reserva=o.reserva;
   const r=await fetch(HANDOFF_ENDPOINT,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
   const data=await readHandoffResponse(r,"Falha ao salvar os dados do contrato");
+  if(data.reserva&&data.reserva.status==="criada")alert("Datas bloqueadas no calendário do BancoImob.");
   if(data.warnings&&data.warnings.length)alert(data.warnings.join(" ")+" O contrato será gerado mesmo assim.");
 }
-async function saveOwnerAndRun(run){
+async function saveOwnerAndRun(run,opts){
   if(!handoffToken){run();return;}
+  const reserva=opts&&opts.preview?null:collectReserva();
   const owner=collectOwner();
   if(!owner.name){
-    try{await saveContractData(owner,"");}
+    try{await saveContractData(owner,"",{reserva});}
     catch(e){alert((e.message||"Não foi possível salvar os dados do contrato no BancoImob.")+" O contrato será gerado mesmo assim.");}
     run();return;
   }
@@ -469,8 +484,16 @@ async function saveOwnerAndRun(run){
     owners=(await readHandoffResponse(r,"Falha ao listar proprietários do BancoImob")).owners||[];
   }catch(e){owners=[];}
   const choice=await showSaveOwnerModal(owners);
-  if(choice.mode==="skip"){run();return;}
-  try{await saveContractData(owner,choice.mode==="link"?choice.ownerKey:"");}
+  if(choice.mode==="skip"){
+    /* "Gerar sem salvar" pula os dados do locador, mas o contrato gerado
+     * ainda bloqueia as datas no calendário. */
+    if(reserva){
+      try{await saveContractData({},"",{saveData:false,reserva});}
+      catch(e){alert((e.message||"Não foi possível bloquear as datas no BancoImob.")+" O contrato será gerado mesmo assim.");}
+    }
+    run();return;
+  }
+  try{await saveContractData(owner,choice.mode==="link"?choice.ownerKey:"",{reserva});}
   catch(e){alert((e.message||"Não foi possível salvar os dados do contrato no BancoImob.")+" O contrato será gerado mesmo assim.");}
   run();
 }
