@@ -595,3 +595,33 @@ async function initBancoImobHandoff(){
   }
 }
 initBancoImobHandoff();
+
+/* Revisão guiada: percorre a página inteira uma vez, sem impedir interação manual. */
+(function autoReviewScroll(){
+  let frame=0,started=false,cancelled=false;
+  const cancel=()=>{
+    if(!started||cancelled)return;
+    cancelled=true;
+    if(frame)cancelAnimationFrame(frame);
+    ["wheel","touchstart","pointerdown","keydown"].forEach(type=>window.removeEventListener(type,cancel,true));
+  };
+  function start(){
+    if(started||cancelled||window.matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+    if(window.scrollY>40)return;
+    started=true;
+    const duration=26000,begin=performance.now();
+    const step=now=>{
+      if(cancelled)return;
+      const progress=Math.min(1,(now-begin)/duration);
+      const max=Math.max(0,document.documentElement.scrollHeight-window.innerHeight);
+      window.scrollTo(0,Math.round(max*progress));
+      if(progress<1)frame=requestAnimationFrame(step);
+      else ["wheel","touchstart","pointerdown","keydown"].forEach(type=>window.removeEventListener(type,cancel,true));
+    };
+    ["wheel","touchstart","pointerdown","keydown"].forEach(type=>window.addEventListener(type,cancel,{capture:true,passive:true}));
+    frame=requestAnimationFrame(step);
+  }
+  if(document.readyState==="complete")setTimeout(start,1200);
+  else window.addEventListener("load",()=>setTimeout(start,1200),{once:true});
+})();
+
