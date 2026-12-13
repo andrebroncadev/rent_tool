@@ -451,7 +451,7 @@ function collectOwner(){
   return o;
 }
 function collectPropertyDetails(){
-  return {cep:v("propertyCep"),logradouro:v("propertyStreet"),numero:v("propertyNumber"),complemento:v("propertyComp"),condominio:v("propertyCondo"),cidade:v("propertyCity"),uf:v("propertyUf")};
+  return {cep:v("propertyCep"),logradouro:v("propertyStreet"),numero:v("propertyNumber"),complemento:v("propertyComp"),bairro:v("propertyBairro"),condominio:v("propertyCondo"),cidade:v("propertyCity"),uf:v("propertyUf")};
 }
 function collectAgency(){
   const agency={bankCode:v("brokerBankCode"),agency:v("brokerAgency"),accountType:v("brokerAccountType"),account:v("brokerAccount"),pix:v("brokerPix")};
@@ -574,6 +574,7 @@ async function initBancoImobHandoff(){
       $("propertyStreet").value=pDetails.logradouro||"";
       $("propertyNumber").value=pDetails.numero||"";
       $("propertyComp").value=pDetails.complemento||"";
+      $("propertyBairro").value=pDetails.bairro||property.bairro||"";
       $("propertyCondo").value=pDetails.condominio||"";
       $("propertyCity").value=pDetails.cidade||"";
       $("propertyUf").value=pDetails.uf||"";
@@ -596,32 +597,32 @@ async function initBancoImobHandoff(){
 }
 initBancoImobHandoff();
 
-/* Revisão guiada: percorre a página inteira uma vez, sem impedir interação manual. */
+/* Revisão guiada: começa após o carregamento e para no primeiro gesto manual. */
 (function autoReviewScroll(){
-  let frame=0,started=false,cancelled=false;
+  let frame=0,cancelled=false;
+  const events=["wheel","touchstart","pointerdown","keydown"];
   const cancel=()=>{
-    if(!started||cancelled)return;
+    if(cancelled)return;
     cancelled=true;
     if(frame)cancelAnimationFrame(frame);
-    ["wheel","touchstart","pointerdown","keydown"].forEach(type=>window.removeEventListener(type,cancel,true));
+    events.forEach(type=>window.removeEventListener(type,cancel,true));
   };
+  events.forEach(type=>window.addEventListener(type,cancel,{capture:true,passive:true}));
   function start(){
-    if(started||cancelled||window.matchMedia("(prefers-reduced-motion: reduce)").matches)return;
-    if(window.scrollY>40)return;
-    started=true;
-    const duration=26000,begin=performance.now();
+    if(cancelled||window.matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+    const startY=window.scrollY,begin=performance.now(),duration=22000;
     const step=now=>{
       if(cancelled)return;
       const progress=Math.min(1,(now-begin)/duration);
       const max=Math.max(0,document.documentElement.scrollHeight-window.innerHeight);
-      window.scrollTo(0,Math.round(max*progress));
+      window.scrollTo(0,Math.round(startY+(max-startY)*progress));
       if(progress<1)frame=requestAnimationFrame(step);
-      else ["wheel","touchstart","pointerdown","keydown"].forEach(type=>window.removeEventListener(type,cancel,true));
+      else events.forEach(type=>window.removeEventListener(type,cancel,true));
     };
-    ["wheel","touchstart","pointerdown","keydown"].forEach(type=>window.addEventListener(type,cancel,{capture:true,passive:true}));
     frame=requestAnimationFrame(step);
   }
-  if(document.readyState==="complete")setTimeout(start,1200);
-  else window.addEventListener("load",()=>setTimeout(start,1200),{once:true});
+  const schedule=()=>setTimeout(start,1800);
+  if(document.readyState==="complete")schedule();
+  else window.addEventListener("load",schedule,{once:true});
 })();
 
