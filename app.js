@@ -4,6 +4,23 @@ let ownerType="pf",seq=0,currentLogo=null;
 const HANDOFF_ENDPOINT="https://bancoimob-bronca.vercel.app/api/contract-handoff";
 const BANCOIMOB_BASE="https://bancoimob-bronca.vercel.app";
 let handoffToken=null,previewWindow=null;
+let agencyPresets={};
+try{agencyPresets=JSON.parse(localStorage.getItem("cgAgencyPresets")||"{}")||{}}catch(e){agencyPresets={}}
+function rememberAgencyPresets(presets){
+  if(!presets||typeof presets!=="object")return;
+  agencyPresets=presets;
+  try{localStorage.setItem("cgAgencyPresets",JSON.stringify(presets))}catch(e){}
+}
+/* Trocar o banco da imobiliária preenche agência/conta/tipo/PIX do preset
+ * salvo. Os campos continuam editáveis: é valor preenchido, nunca travado. */
+function applyBrokerPreset(code){
+  const preset=agencyPresets[code];
+  if(!preset)return;
+  if(preset.agency!==undefined)$("brokerAgency").value=preset.agency||"";
+  if(preset.accountType)$("brokerAccountType").value=preset.accountType;
+  if(preset.account!==undefined)$("brokerAccount").value=preset.account||"";
+  if(preset.pix!==undefined)$("brokerPix").value=preset.pix||"";
+}
 
 function d(s){return(s||"").replace(/\D/g,"")}
 function v(i){const e=$(i);return e?(e.value||"").trim():""}
@@ -67,7 +84,7 @@ $("btnAddInstallment").onclick=()=>{
   seq++;
   const x=document.createElement("div");
   x.className="installment";
-  x.innerHTML='<div class="installment-title"><b>PARCELA '+seq+'</b><span class="installment-balance">Saldo após esta parcela: R$ 0,00</span><button type="button" class="remove">Remover</button></div><div class="grid"><div class="field c4"><label>Vencimento</label><input class="pdate" type="date"></div><div class="field c4"><label>Valor (R$)</label><input class="pvalue" type="text" inputmode="decimal" autocomplete="off" placeholder="R$ 0,00"></div><div class="field c4"><label>Destino do pagamento</label><select class="ptarget"><option value="owner">Locador</option><option value="broker">Imobiliária</option></select></div></div>';
+  x.innerHTML='<div class="installment-title"><b>PARCELA '+seq+'</b><span class="installment-balance">Falta depois desta: R$ 0,00</span><button type="button" class="remove">Remover</button></div><div class="grid"><div class="field c4"><label>Data do pagamento</label><input class="pdate" type="date"></div><div class="field c4"><label>Valor desta parcela (R$)</label><input class="pvalue" type="text" inputmode="decimal" autocomplete="off" placeholder="R$ 0,00"></div><div class="field c4"><label>Pagar para</label><select class="ptarget"><option value="owner">Conta do locador</option><option value="broker">Conta da imobiliária</option></select></div></div>';
   x.querySelector(".remove").onclick=()=>{x.remove();renum();updateInstallmentBalances()};
   x.querySelector(".pvalue").oninput=updateInstallmentBalances;
   x.querySelector(".pvalue").onfocus=()=>{const el=x.querySelector(".pvalue");if(el.value.trim())el.value=moneyNumber(el.value).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2})};
@@ -81,12 +98,18 @@ function renum(){
 
 function updateInstallmentBalances(){
   const base=(moneyValue("rentValue")||0)+(moneyValue("cleanValue")||0)-(moneyValue("reservationOwnerValue")||0)-(moneyValue("reservationBrokerValue")||0);
-  let saldo=base;
+  let saldo=base,totalParcelas=0;
   document.querySelectorAll(".installment").forEach(x=>{
+    totalParcelas+=moneyNumber(x.querySelector(".pvalue").value);
     saldo=Math.max(0,saldo-moneyNumber(x.querySelector(".pvalue").value));
     const e=x.querySelector(".installment-balance");
-    if(e)e.textContent="Saldo após esta parcela: "+fmt.format(saldo);
+    if(e)e.textContent="Falta depois desta: "+fmt.format(saldo);
   });
+  const summary=$("installmentsSummary");
+  if(summary){
+    const qtd=document.querySelectorAll(".installment").length;
+    summary.textContent=qtd?("Parcelas: "+fmt.format(totalParcelas)+" · Falta após as parcelas: "+fmt.format(saldo)):"Sem parcelas: falta após a reserva "+fmt.format(Math.max(0,base))+".";
+  }
 }
 function br(s){if(!s)return"";const p=s.split("-");return p.length===3?p[2]+"/"+p[1]+"/"+p[0]:s}
 function addr(p){return[v(p+"Street"),v(p+"Number"),v(p+"Comp"),v(p+"Bairro"),v(p+"City"),v(p+"Uf"),v(p+"Cep")].filter(Boolean).join(", ")}
@@ -431,8 +454,11 @@ function collectPropertyDetails(){
   return {cep:v("propertyCep"),logradouro:v("propertyStreet"),numero:v("propertyNumber"),complemento:v("propertyComp"),condominio:v("propertyCondo"),cidade:v("propertyCity"),uf:v("propertyUf")};
 }
 function collectAgency(){
-  return {bankCode:v("brokerBankCode"),agency:v("brokerAgency"),accountType:v("brokerAccountType"),account:v("brokerAccount"),pix:v("brokerPix")};
+  const agency={bankCode:v("brokerBankCode"),agency:v("brokerAgency"),accountType:v("brokerAccountType"),account:v("brokerAccount"),pix:v("brokerPix")};
+  if(agencyPresets&&Object.keys(agencyPresets).length)agency.presets=agencyPresets;
+  return agency;
 }
+$("brokerBankCode").addEventListener("change",e=>applyBrokerPreset(e.target.value));
 function showSaveOwnerModal(owners){
   return new Promise(resolve=>{
     const ov=document.createElement("div");
@@ -514,8 +540,8 @@ async function initBancoImobHandoff(){
     const property=data.property||{};
     const profile=data.ownerProfile||null, pDetails=data.propertyDetails||null;
     if(profile){
-      if(profile.kind==="PJ")document.querySelector('[data-owner-type="pj"]')?.click();
-      if(profile.kind==="PJ"){
+      if(String(profile.kind||"").toLowerCase()==="pj")document.querySelector('[data-owner-type="pj"]')?.click();
+      if(String(profile.kind||"").toLowerCase()==="pj"){
         $("ownerName").value=data.ownerName||"";
         $("ownerCnpj").value=profile.cnpj||"";
         $("ownerRep").value=profile.repName||"";
@@ -554,6 +580,7 @@ async function initBancoImobHandoff(){
     }
     const agency=data.agencyProfile||null;
     if(agency){
+      rememberAgencyPresets(agency.presets);
       if(agency.bankCode)$("brokerBankCode").value=agency.bankCode;
       $("brokerAgency").value=agency.agency||"";
       if(agency.accountType)$("brokerAccountType").value=agency.accountType;
