@@ -610,10 +610,10 @@ initBancoImobHandoff();
   events.forEach(type=>window.addEventListener(type,cancel,{capture:true,passive:true}));
   function start(){
     if(cancelled||window.matchMedia("(prefers-reduced-motion: reduce)").matches)return;
-    const target=document.querySelector("#sec-valores");
+    const target=document.querySelector("#rentValue");
     if(!target)return;
     const startY=window.scrollY;
-    const targetY=Math.max(startY,target.getBoundingClientRect().top+window.scrollY-18);
+    const targetY=Math.max(startY,target.getBoundingClientRect().top+window.scrollY-140);
     const distance=targetY-startY;
     if(distance<=0)return;
     const duration=Math.min(22000,Math.max(7000,distance*18));
