@@ -492,7 +492,7 @@ async function saveContractData(owner,linkOwnerKey,opts){
   if(o.reserva&&reservationGrant){body.reserva=o.reserva;body.reservationGrant=reservationGrant;}
   const r=await fetch(HANDOFF_ENDPOINT,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
   const data=await readHandoffResponse(r,"Falha ao salvar os dados do contrato");
-  if(data.reserva&&data.reserva.status==="criada")alert("Datas bloqueadas no calendário do BancoImob.");
+  if(data.reserva&&data.reserva.status==="atualizada")alert("Dados do contrato associados às datas já bloqueadas no calendário do BancoImob.");
   if(data.warnings&&data.warnings.length)alert(data.warnings.join(" ")+" O contrato será gerado mesmo assim.");
 }
 async function saveOwnerAndRun(run,opts){
