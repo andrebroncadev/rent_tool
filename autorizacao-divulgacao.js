@@ -198,8 +198,8 @@ function fillDocx(xml){
   putAfter(oc[2],'CIDADE:',value('cidade'));putAfter(oc[2],'ESTADO:',value('estado'));putAfter(oc[2],'CEP:',value('cep'));
   putAfter(oc[3],'CPF:',value('cpf'));putAfter(oc[4],'TELEFONE:',value('telefone'));putAfter(oc[5],'E-MAIL:',value('email'));
   setDate(xml);
-  const auth=paragraphsOf(xml).find(p=>flatText(p).includes('AUTORIZO A RE/MAX SOUL'));
-  if(auth){fillUnderlinedTab(auth,'CORRETOR(A)',broker());fillUnderlinedTab(auth,'CRECI',value('creci'))}
+  const auth=paragraphsOf(xml).find(p=>flatText(p).startsWith('AUTORIZO A '));
+  if(auth){const text=flatText(auth),start='AUTORIZO A '.length,end=text.indexOf(',',start);if(end>start)replaceInContainer(auth,text.slice(start,end),'EBIMOB');fillUnderlinedTab(auth,'CORRETOR(A)',broker());fillUnderlinedTab(auth,'CRECI',value('creci'))}
 }
 function getData(){
   const data={};document.querySelectorAll('#authForm input,#authForm select,#authForm textarea').forEach(el=>{
@@ -226,7 +226,7 @@ function printPageHtml(data,logo){
 @page{size:A4;margin:0}*{box-sizing:border-box}body{margin:0;font:10pt Arial,sans-serif;color:#000}.page{width:210mm;height:297mm;padding:13mm 13mm 10mm;position:relative;page-break-after:always;overflow:hidden}.page:last-child{page-break-after:auto}.logo{height:25mm;display:flex;align-items:center;justify-content:center;margin:0 0 2mm;overflow:visible}.logo img{display:block;width:auto;height:auto;max-width:145mm;max-height:25mm;object-fit:contain;object-position:center;margin:auto}.title{text-align:center;text-decoration:underline;font-weight:bold;font-size:11pt;margin:1mm 0 8mm;line-height:1.5}.section{font-weight:bold;text-decoration:underline;margin:0 0 7mm;font-size:10pt}.tbl{width:100%;border-collapse:collapse;table-layout:fixed;font-size:8.2pt}.tbl td{border:1px solid #222;padding:1mm 1.5mm;vertical-align:top;overflow-wrap:anywhere}.r{height:5mm}.description{height:58mm}.description td{vertical-align:top}.options{height:5mm}.notes td{height:5mm}.owner td{height:5mm}.date{text-align:center;margin:6mm 0 7mm}.auth{font-size:9pt;line-height:2.05;text-align:justify;margin:0 3mm}.signature{margin:13mm auto 0;border-top:1px solid #000;width:62%;text-align:center;padding-top:1mm;font-size:8pt}.page2 .logo{margin-bottom:5mm}.page2 .section{margin-top:6mm;margin-bottom:7mm}
 @media screen{body{background:#e5e7eb;padding:12px}.page{background:#fff;margin:0 auto 12px;box-shadow:0 2px 15px #0002}}@media print{body{background:white}.page{margin:0;box-shadow:none}}
 </style></head><body>
-<section class="page"><div class="logo">${logo?'<img src="'+logo+'" alt="RE/MAX SOUL">':''}</div><div class="title">AUTORIZAÇÃO PARA DIVULGAÇÃO DE ANÚNCIO DE LOCAÇÃO<br>DE IMÓVEL SEM EXCLUSIVIDADE</div><div class="section">I. DADOS DO IMÓVEL</div>
+<section class="page"><div class="logo">${logo?'<img src="'+logo+'" alt="EBIMOB">':''}</div><div class="title">AUTORIZAÇÃO PARA DIVULGAÇÃO DE ANÚNCIO DE LOCAÇÃO<br>DE IMÓVEL SEM EXCLUSIVIDADE</div><div class="section">I. DADOS DO IMÓVEL</div>
 <table class="tbl"><tr class="r"><td colspan="2">TIPO: SOBRADO ${box(value('tipo')==='SOBRADO'?'X':' ')} &nbsp; TÉRREA ${box(value('tipo')==='TÉRREA'?'X':' ')}<span style="float:right">PRAIA: ${e(beach())}</span></td></tr>
 <tr class="r"><td colspan="2">DISTÂNCIA DA PRAIA: ${e(value('distancia'))}${value('distancia')?' metros':''}</td></tr><tr class="r"><td colspan="2">ENDEREÇO DO IMÓVEL: ${e(propertyAddress())}</td></tr>
 <tr class="r"><td>CONDOMÍNIO: ${e(value('condominio'))}</td><td>Nº UNIDADE: ${e(value('unidade'))}</td></tr>
@@ -241,14 +241,14 @@ function printPageHtml(data,logo){
 <tr class="options"><td colspan="2">SERVIÇO DE PRAIA: SIM ${box(mark('servicoPraia'))} &nbsp; NÃO ${box(markNo('servicoPraia'))}</td></tr><tr class="r"><td colspan="2"></td></tr>
 <tr class="options"><td colspan="2">CHAVES NO LOCAL SIM ${box(mark('chaves'))} NÃO ${box(markNo('chaves'))}</td></tr><tr class="r"><td colspan="2"></td></tr>
 <tr class="r"><td colspan="2">SEMPRE AVISAR O(A) PROPRIETÁRIO(A) QUANDO FOR VISITAR ATRAVÉS DO TEL: (${e(value('telVisita'))})</td></tr></table></section>
-<section class="page page2"><div class="logo">${logo?'<img src="'+logo+'" alt="RE/MAX SOUL">':''}</div>
+<section class="page page2"><div class="logo">${logo?'<img src="'+logo+'" alt="EBIMOB">':''}</div>
 <table class="tbl notes"><tr><td>OBSERVAÇÕES:</td></tr>${noteRows}</table>
 <div class="section">II. DADOS DO(A) PROPRIETÁRIO(A)/LOCADOR(A)</div>
 <table class="tbl owner"><tr><td>NOME: ${e(value('nome'))}</td></tr><tr><td>ENDEREÇO RESIDENCIAL: ${e(ownerAddress())}</td></tr>
 <tr><td>CIDADE: ${e(value('cidade'))}<span style="margin-left:26mm">ESTADO: ${e(value('estado'))}</span><span style="float:right">CEP: ${e(value('cep'))}</span></td></tr>
 <tr><td>CPF: ${e(value('cpf'))}</td></tr><tr><td>TELEFONE: ${e(value('telefone'))}</td></tr><tr><td>E-MAIL: ${e(value('email'))}</td></tr></table>
 <div class="date">DATA: ${e(datePt(value('data')))}</div>
-<p class="auth">AUTORIZO A <b>RE/MAX SOUL</b>, POR INTERMÉDIO DO(A) CORRETOR(A) <u>${e(broker())}</u>, CRECI <u>${e(value('creci'))}</u>, A DIVULGAR, INCLUSIVE EM MEIOS DIGITAIS, MEU IMÓVEL PARA LOCAÇÃO, <b><u>SEM EXCLUSIVIDADE</u></b>.</p>
+<p class="auth">AUTORIZO A <b>EBIMOB</b>, POR INTERMÉDIO DO(A) CORRETOR(A) <u>${e(broker())}</u>, CRECI <u>${e(value('creci'))}</u>, A DIVULGAR, INCLUSIVE EM MEIOS DIGITAIS, MEU IMÓVEL PARA LOCAÇÃO, <b><u>SEM EXCLUSIVIDADE</u></b>.</p>
 <div class="signature">PROPRIETÁRIO(A)</div></section>
 <script>window.addEventListener('load',()=>setTimeout(()=>window.print(),350));<\/script></body></html>`;
 }
@@ -298,5 +298,33 @@ $('btnDocxTop').addEventListener('click',()=>$('btnDocx').click());
 $('btnPdf').addEventListener('click',async()=>{try{status('Preparando visualização…');await makePdf();status('Visualização aberta. Use a opção de imprimir/salvar em PDF.')}catch(err){status(err.message,'bad')}});
 $('btnPdfTop').addEventListener('click',()=>$('btnPdf').click());
 $('data').value=localToday();setBrokerCreci();
-(function theme(){let t='light';try{t=localStorage.getItem('remax-unified-theme')||'light'}catch(_){}document.documentElement.dataset.theme=t;const b=document.createElement('button');b.className='theme-toggle no-print';b.type='button';function apply(){b.textContent=document.documentElement.dataset.theme==='dark'?'☀ Modo claro':'☾ Modo escuro';b.setAttribute('aria-pressed',String(document.documentElement.dataset.theme==='dark'))}b.onclick=()=>{const n=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=n;try{localStorage.setItem('remax-unified-theme',n)}catch(_){}apply()};apply();document.body.appendChild(b)})();
+(function theme(){let t='light';try{t=localStorage.getItem('workspace-theme')||'light'}catch(_){}document.documentElement.dataset.theme=t;const b=document.createElement('button');b.className='theme-toggle no-print';b.type='button';function apply(){b.textContent=document.documentElement.dataset.theme==='dark'?'☀ Modo claro':'☾ Modo escuro';b.setAttribute('aria-pressed',String(document.documentElement.dataset.theme==='dark'))}b.onclick=()=>{const n=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=n;try{localStorage.setItem('workspace-theme',n)}catch(_){}apply()};apply();document.body.appendChild(b)})();
+const quickMenu=document.createElement('div');
+quickMenu.className='quick-context-menu';
+quickMenu.hidden=true;
+quickMenu.setAttribute('role','menu');
+quickMenu.setAttribute('aria-label','Ações rápidas');
+quickMenu.innerHTML='<button type="button" role="menuitem" data-quick-action="theme">☾ Modo escuro</button><button type="button" role="menuitem" data-quick-action="pdf">▣ Visualizar / PDF</button><button type="button" role="menuitem" data-quick-action="docx">⇩ Gerar DOCX</button><button type="button" role="menuitem" data-quick-action="refresh">↻ Atualizar página</button>';
+document.body.appendChild(quickMenu);
+document.addEventListener('contextmenu',event=>{
+  if(event.target.closest('input,textarea,select,[contenteditable="true"],a,button'))return;
+  event.preventDefault();
+  const width=224,height=190;
+  quickMenu.style.left=Math.max(8,Math.min(event.clientX,window.innerWidth-width-8))+'px';
+  quickMenu.style.top=Math.max(8,Math.min(event.clientY,window.innerHeight-height-8))+'px';
+  quickMenu.querySelector('[data-quick-action="theme"]').textContent=document.documentElement.dataset.theme==='dark'?'☀ Modo claro':'☾ Modo escuro';
+  quickMenu.hidden=false;
+});
+quickMenu.addEventListener('click',event=>{
+  const button=event.target.closest('[data-quick-action]');
+  if(!button)return;
+  quickMenu.hidden=true;
+  if(button.dataset.quickAction==='theme')document.querySelector('.theme-toggle')?.click();
+  if(button.dataset.quickAction==='pdf')$('btnPdf').click();
+  if(button.dataset.quickAction==='docx')$('btnDocx').click();
+  if(button.dataset.quickAction==='refresh')location.reload();
+});
+document.addEventListener('click',event=>{if(!quickMenu.contains(event.target))quickMenu.hidden=true});
+document.addEventListener('keydown',event=>{if(event.key==='Escape')quickMenu.hidden=true});
+window.addEventListener('scroll',()=>{quickMenu.hidden=true},true);
 loadTemplate();

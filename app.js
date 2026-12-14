@@ -3,7 +3,7 @@ const fmt=new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"});
 let ownerType="pf",seq=0,currentLogo=null;
 const HANDOFF_ENDPOINT="https://bancoimob-bronca.vercel.app/api/contract-handoff";
 const BANCOIMOB_BASE="https://bancoimob-bronca.vercel.app";
-let handoffToken=null,previewWindow=null;
+let handoffToken=null,previewWindow=null,reservationGrant=null;
 let agencyPresets={};
 try{agencyPresets=JSON.parse(localStorage.getItem("cgAgencyPresets")||"{}")||{}}catch(e){agencyPresets={}}
 function rememberAgencyPresets(presets){
@@ -489,10 +489,10 @@ async function saveContractData(owner,linkOwnerKey,opts){
   const o=opts||{};
   const body={action:"save-contract",token:handoffToken,owner:owner||{},linkOwnerKey:linkOwnerKey||""};
   if(o.saveData!==false){body.propertyDetails=collectPropertyDetails();body.agency=collectAgency();}
-  if(o.reserva)body.reserva=o.reserva;
+  if(o.reserva&&reservationGrant){body.reserva=o.reserva;body.reservationGrant=reservationGrant;}
   const r=await fetch(HANDOFF_ENDPOINT,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
   const data=await readHandoffResponse(r,"Falha ao salvar os dados do contrato");
-  if(data.reserva&&data.reserva.status==="criada")alert("Datas bloqueadas no calendário do BancoImob.");
+  if(data.reserva&&data.reserva.status==="atualizada")alert("Dados do contrato associados às datas já bloqueadas no calendário do BancoImob.");
   if(data.warnings&&data.warnings.length)alert(data.warnings.join(" ")+" O contrato será gerado mesmo assim.");
 }
 async function saveOwnerAndRun(run,opts){
@@ -525,9 +525,18 @@ async function saveOwnerAndRun(run,opts){
 }
 
 async function initBancoImobHandoff(){
-  const token=new URLSearchParams(location.search).get("handoff");
+  const params=new URLSearchParams(location.search);
+  const token=params.get("handoff");
   if(!token)return;
   handoffToken=token;
+  reservationGrant=params.get("reservationGrant")||"";
+  const initialCheckin=params.get("checkin")||"",initialCheckout=params.get("checkout")||"";
+  if(/^\d{4}-\d{2}-\d{2}$/.test(initialCheckin)&&/^\d{4}-\d{2}-\d{2}$/.test(initialCheckout)&&initialCheckout>initialCheckin){
+    $("checkin").value=initialCheckin;
+    $("checkout").value=initialCheckout;
+    $("checkout").min=initialCheckin;
+    dates();
+  }
   const endpoint=HANDOFF_ENDPOINT;
   const status=document.createElement("div");
   status.className="handoff-reference";
@@ -616,7 +625,7 @@ initBancoImobHandoff();
     const targetY=Math.max(startY,target.getBoundingClientRect().top+window.scrollY-140);
     const distance=targetY-startY;
     if(distance<=0)return;
-    const duration=Math.min(22000,Math.max(7000,distance*18));
+    const duration=Math.min(6000,Math.max(2200,distance*4));
     const begin=performance.now();
     const step=now=>{
       if(cancelled)return;
@@ -628,7 +637,7 @@ initBancoImobHandoff();
     };
     frame=requestAnimationFrame(step);
   }
-  const schedule=()=>setTimeout(start,1800);
+  const schedule=()=>setTimeout(start,300);
   if(document.readyState==="complete")schedule();
   else window.addEventListener("load",schedule,{once:true});
 })();
