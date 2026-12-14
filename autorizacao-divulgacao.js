@@ -199,7 +199,7 @@ function fillDocx(xml){
   putAfter(oc[3],'CPF:',value('cpf'));putAfter(oc[4],'TELEFONE:',value('telefone'));putAfter(oc[5],'E-MAIL:',value('email'));
   setDate(xml);
   const auth=paragraphsOf(xml).find(p=>flatText(p).startsWith('AUTORIZO A '));
-  if(auth){replaceInContainer(auth,'RE/MAX'+' SOUL','EBIMOB');fillUnderlinedTab(auth,'CORRETOR(A)',broker());fillUnderlinedTab(auth,'CRECI',value('creci'))}
+  if(auth){const text=flatText(auth),start='AUTORIZO A '.length,end=text.indexOf(',',start);if(end>start)replaceInContainer(auth,text.slice(start,end),'EBIMOB');fillUnderlinedTab(auth,'CORRETOR(A)',broker());fillUnderlinedTab(auth,'CRECI',value('creci'))}
 }
 function getData(){
   const data={};document.querySelectorAll('#authForm input,#authForm select,#authForm textarea').forEach(el=>{
@@ -298,5 +298,33 @@ $('btnDocxTop').addEventListener('click',()=>$('btnDocx').click());
 $('btnPdf').addEventListener('click',async()=>{try{status('Preparando visualização…');await makePdf();status('Visualização aberta. Use a opção de imprimir/salvar em PDF.')}catch(err){status(err.message,'bad')}});
 $('btnPdfTop').addEventListener('click',()=>$('btnPdf').click());
 $('data').value=localToday();setBrokerCreci();
-(function theme(){let t='light';try{t=localStorage.getItem('remax-unified-theme')||'light'}catch(_){}document.documentElement.dataset.theme=t;const b=document.createElement('button');b.className='theme-toggle no-print';b.type='button';function apply(){b.textContent=document.documentElement.dataset.theme==='dark'?'☀ Modo claro':'☾ Modo escuro';b.setAttribute('aria-pressed',String(document.documentElement.dataset.theme==='dark'))}b.onclick=()=>{const n=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=n;try{localStorage.setItem('remax-unified-theme',n)}catch(_){}apply()};apply();document.body.appendChild(b)})();
+(function theme(){let t='light';try{t=localStorage.getItem('workspace-theme')||'light'}catch(_){}document.documentElement.dataset.theme=t;const b=document.createElement('button');b.className='theme-toggle no-print';b.type='button';function apply(){b.textContent=document.documentElement.dataset.theme==='dark'?'☀ Modo claro':'☾ Modo escuro';b.setAttribute('aria-pressed',String(document.documentElement.dataset.theme==='dark'))}b.onclick=()=>{const n=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=n;try{localStorage.setItem('workspace-theme',n)}catch(_){}apply()};apply();document.body.appendChild(b)})();
+const quickMenu=document.createElement('div');
+quickMenu.className='quick-context-menu';
+quickMenu.hidden=true;
+quickMenu.setAttribute('role','menu');
+quickMenu.setAttribute('aria-label','Ações rápidas');
+quickMenu.innerHTML='<button type="button" role="menuitem" data-quick-action="theme">☾ Modo escuro</button><button type="button" role="menuitem" data-quick-action="pdf">▣ Visualizar / PDF</button><button type="button" role="menuitem" data-quick-action="docx">⇩ Gerar DOCX</button><button type="button" role="menuitem" data-quick-action="refresh">↻ Atualizar página</button>';
+document.body.appendChild(quickMenu);
+document.addEventListener('contextmenu',event=>{
+  if(event.target.closest('input,textarea,select,[contenteditable="true"],a,button'))return;
+  event.preventDefault();
+  const width=224,height=190;
+  quickMenu.style.left=Math.max(8,Math.min(event.clientX,window.innerWidth-width-8))+'px';
+  quickMenu.style.top=Math.max(8,Math.min(event.clientY,window.innerHeight-height-8))+'px';
+  quickMenu.querySelector('[data-quick-action="theme"]').textContent=document.documentElement.dataset.theme==='dark'?'☀ Modo claro':'☾ Modo escuro';
+  quickMenu.hidden=false;
+});
+quickMenu.addEventListener('click',event=>{
+  const button=event.target.closest('[data-quick-action]');
+  if(!button)return;
+  quickMenu.hidden=true;
+  if(button.dataset.quickAction==='theme')document.querySelector('.theme-toggle')?.click();
+  if(button.dataset.quickAction==='pdf')$('btnPdf').click();
+  if(button.dataset.quickAction==='docx')$('btnDocx').click();
+  if(button.dataset.quickAction==='refresh')location.reload();
+});
+document.addEventListener('click',event=>{if(!quickMenu.contains(event.target))quickMenu.hidden=true});
+document.addEventListener('keydown',event=>{if(event.key==='Escape')quickMenu.hidden=true});
+window.addEventListener('scroll',()=>{quickMenu.hidden=true},true);
 loadTemplate();
