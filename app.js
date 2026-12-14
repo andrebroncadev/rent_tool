@@ -625,12 +625,12 @@ initBancoImobHandoff();
     const targetY=Math.max(startY,target.getBoundingClientRect().top+window.scrollY-140);
     const distance=targetY-startY;
     if(distance<=0)return;
-    const duration=Math.min(6000,Math.max(2200,distance*4));
+    const duration=Math.min(3500,Math.max(1500,distance*2.5));
     const begin=performance.now();
     const step=now=>{
       if(cancelled)return;
       const progress=Math.min(1,(now-begin)/duration);
-      const eased=progress<0.5?2*progress*progress:1-Math.pow(-2*progress+2,2)/2;
+      const eased=1-Math.pow(1-progress,2);
       window.scrollTo(0,Math.round(startY+distance*eased));
       if(progress<1)frame=requestAnimationFrame(step);
       else events.forEach(type=>window.removeEventListener(type,cancel,true));
