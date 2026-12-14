@@ -579,6 +579,13 @@ async function initBancoImobHandoff(){
       $("propertyCity").value=pDetails.cidade||"";
       $("propertyUf").value=pDetails.uf||"";
     }
+    const handoffDates=data.dates||null;
+    if(handoffDates&&handoffDates.checkin&&handoffDates.checkout){
+      $("checkin").value=handoffDates.checkin;
+      $("checkout").value=handoffDates.checkout;
+      $("checkout").min=handoffDates.checkin;
+      dates();
+    }
     const agency=data.agencyProfile||null;
     if(agency){
       rememberAgencyPresets(agency.presets);
