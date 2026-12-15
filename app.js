@@ -640,3 +640,174 @@ initBancoImobHandoff();
   else window.addEventListener("load",schedule,{once:true});
 })();
 
+
+/* ===== Painel de proprietários + rascunho + conferência =====
+ * Cartões de proprietário (bonequinho + nome embaixo): tocar preenche o
+ * locador e os dados bancários dele. "Criar em branco" zera o contrato.
+ * Os proprietários vêm do BancoImob (quando aberto pelo handoff) e ficam
+ * guardados neste navegador para a entrada direta também mostrar os
+ * cartões. Rascunho automático evita perder o preenchimento. */
+(function ownerPanel(){
+  const OWNERS_KEY="cgOwnersV1",DRAFT_KEY="cgDraftV1";
+  let owners=[],selectedOwner="";
+  try{owners=JSON.parse(localStorage.getItem(OWNERS_KEY)||"[]")||[]}catch(e){owners=[]}
+  const avatarSvg='<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5v.5H4z"/></svg>';
+  function cacheOwners(){
+    try{localStorage.setItem(OWNERS_KEY,JSON.stringify(owners.slice(0,200)))}catch(e){}
+  }
+  function mergeOwners(list){
+    const byName=new Map(owners.map(o=>[String(o.name||"").toLowerCase(),o]));
+    (list||[]).forEach(o=>{
+      const name=String(o.ownerName||o.name||"").trim();if(!name)return;
+      const details=o.details||o.ownerProfile||{};
+      const prev=byName.get(name.toLowerCase())||{name,details:{}};
+      byName.set(name.toLowerCase(),{name,details:{...prev.details,...details}});
+    });
+    owners=[...byName.values()].sort((a,b)=>a.name.localeCompare(b.name,"pt-BR"));
+    cacheOwners();renderCards();
+  }
+  function renderCards(){
+    const box=$("ownerCards");if(!box)return;
+    const q=String($("ownerSearch")?.value||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+    const visible=owners.filter(o=>!q||o.name.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().includes(q));
+    box.innerHTML=
+      '<button type="button" class="owner-card blank" id="ownerCardBlank"><span class="owner-avatar">+</span><b>Criar em branco</b><small>contrato vazio</small></button>'+
+      visible.map((o,i)=>'<button type="button" class="owner-card'+(selectedOwner===o.name?" selected":"")+'" data-owner-card="'+esc(o.name)+'"><span class="owner-avatar">'+avatarSvg+'</span><b>'+esc(o.name)+'</b><small>'+(o.details&&(o.details.cpf||o.details.cnpj)?"dados salvos":"só o nome")+'</small></button>').join("")+
+      (owners.length?"":'<p class="hint">Nenhum proprietário guardado neste navegador ainda. Abra um contrato pelo BancoImob uma vez e os cartões aparecem aqui.</p>');
+    $("ownerCardBlank").onclick=blankContract;
+    box.querySelectorAll("[data-owner-card]").forEach(b=>b.onclick=()=>{
+      const owner=owners.find(o=>o.name===b.dataset.ownerCard);
+      if(owner)applyOwner(owner);
+    });
+  }
+  function setVal(id,value){const el=$(id);if(el)el.value=value||""}
+  function applyOwner(owner){
+    const p=owner.details||{};
+    const pj=String(p.kind||"").toLowerCase()==="pj";
+    document.querySelector('[data-owner-type="'+(pj?"pj":"pf")+'"]')?.click();
+    if(pj){
+      setVal("ownerName",owner.name);setVal("ownerCnpj",p.cnpj);setVal("ownerRep",p.repName);
+      setVal("ownerRg",p.repRg||p.rg);setVal("ownerCpf",cpfMask(p.repCpf||p.cpf||""));
+    }else{
+      setVal("ownerPfName",owner.name);if(p.civil)setVal("ownerPfCivil",p.civil);
+      setVal("ownerPfJob",p.job);setVal("ownerPfRg",p.rg);setVal("ownerPfCpf",cpfMask(p.cpf||""));
+    }
+    setVal("ownerCep",cepMask(p.cep||""));setVal("ownerStreet",p.street);setVal("ownerNumber",p.number);
+    setVal("ownerComp",p.comp);setVal("ownerBairro",p.bairro);setVal("ownerCity",p.city);setVal("ownerUf",p.uf);
+    if(p.bankCode)setVal("ownerBankCode",p.bankCode);
+    setVal("ownerAgency",p.agency);if(p.accountType)setVal("ownerAccountType",p.accountType);
+    setVal("ownerAccount",p.account);setVal("ownerPix",p.pix);
+    selectedOwner=owner.name;renderCards();updateProgress();saveDraft();
+    document.querySelector("#sec-locador")?.scrollIntoView({behavior:"smooth",block:"start"});
+  }
+  function blankContract(){
+    if(!confirm("Criar um contrato em branco? Todos os campos preenchidos serão apagados."))return;
+    document.querySelectorAll("#contratoForm input,#contratoForm select,#contratoForm textarea").forEach(el=>{
+      if(el.type==="checkbox"||el.type==="radio")el.checked=false;else el.value="";
+    });
+    document.querySelectorAll(".installment").forEach(x=>x.remove());seq=0;
+    document.querySelector('[data-owner-type="pf"]')?.click();
+    selectedOwner="";
+    try{localStorage.removeItem(DRAFT_KEY)}catch(e){}
+    const note=$("draftNote");if(note)note.textContent="";
+    money();dates();updateInstallmentBalances();renderCards();updateProgress();
+    document.querySelector("#sec-clausulas")?.scrollIntoView({behavior:"smooth",block:"start"});
+  }
+  /* Conferência rápida: o que já está pronto e o que falta. */
+  function checks(){
+    const total=(moneyValue("rentValue")||0)+(moneyValue("cleanValue")||0);
+    const paid=(moneyValue("reservationOwnerValue")||0)+(moneyValue("reservationBrokerValue")||0)+
+      [...document.querySelectorAll(".installment .pvalue")].reduce((sum,el)=>sum+moneyNumber(el.value),0);
+    return [
+      ["Locador",Boolean(v("ownerPfName")||v("ownerName"))],
+      ["Imóvel",Boolean(v("propertyStreet")||v("propertyBairro"))],
+      ["Datas",Boolean(v("checkin")&&v("checkout")&&v("checkout")>v("checkin"))],
+      ["Valores",total>0],
+      ["Pagamento fecha",total>0&&Math.abs(total-paid)<0.01],
+      ["Locatário",Boolean(v("tenantName"))]
+    ];
+  }
+  function updateProgress(){
+    const box=$("contractProgress");if(!box)return;
+    const list=checks(),done=list.filter(([,ok])=>ok).length;
+    box.innerHTML="<b>"+done+"/"+list.length+" pronto</b>"+list.map(([label,ok])=>'<span class="chip'+(ok?" ok":"")+'">'+(ok?"✓ ":"")+label+"</span>").join("");
+  }
+  window.cgContractChecks=checks;
+  /* Rascunho automático neste navegador. */
+  let draftTimer=null;
+  function collectDraft(){
+    const fields={};
+    document.querySelectorAll("#contratoForm input[id],#contratoForm select[id],#contratoForm textarea[id]").forEach(el=>{fields[el.id]=el.value});
+    const installments=[...document.querySelectorAll(".installment")].map(x=>({
+      date:x.querySelector(".pdate")?.value||"",value:x.querySelector(".pvalue")?.value||"",target:x.querySelector(".ptarget")?.value||"owner"
+    }));
+    return {fields,installments,ownerType,selectedOwner,savedAt:new Date().toISOString()};
+  }
+  function saveDraft(){
+    clearTimeout(draftTimer);
+    draftTimer=setTimeout(()=>{try{localStorage.setItem(DRAFT_KEY,JSON.stringify(collectDraft()))}catch(e){}},400);
+  }
+  function restoreDraft(){
+    let draft=null;
+    try{draft=JSON.parse(localStorage.getItem(DRAFT_KEY)||"null")}catch(e){}
+    if(!draft||!draft.fields)return;
+    const hasContent=Object.values(draft.fields).some(value=>String(value||"").trim());
+    if(!hasContent)return;
+    Object.entries(draft.fields).forEach(([id,value])=>setVal(id,value));
+    if(draft.ownerType)document.querySelector('[data-owner-type="'+draft.ownerType+'"]')?.click();
+    (draft.installments||[]).forEach(item=>{
+      $("btnAddInstallment")?.click();
+      const rows=document.querySelectorAll(".installment"),row=rows[rows.length-1];
+      if(!row)return;
+      row.querySelector(".pdate").value=item.date||"";
+      row.querySelector(".pvalue").value=item.value||"";
+      row.querySelector(".ptarget").value=item.target||"owner";
+    });
+    selectedOwner=draft.selectedOwner||"";
+    money();dates();updateInstallmentBalances();
+    const note=$("draftNote");
+    if(note)note.textContent="Rascunho restaurado automaticamente"+(draft.savedAt?" (salvo às "+new Date(draft.savedAt).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+")":"")+". Use “Criar em branco” para começar do zero.";
+  }
+  document.querySelector("#contratoForm")?.addEventListener("input",()=>{updateProgress();saveDraft()});
+  document.querySelector("#contratoForm")?.addEventListener("change",()=>{updateProgress();saveDraft()});
+  $("ownerSearch")?.addEventListener("input",renderCards);
+  /* Máscaras que faltavam: CNPJ e telefone. */
+  const cnpj=$("ownerCnpj");
+  if(cnpj)cnpj.addEventListener("input",()=>{
+    let x=d(cnpj.value).slice(0,14);
+    x=x.replace(/^(\d{2})(\d)/,"$1.$2").replace(/^(\d{2})\.(\d{3})(\d)/,"$1.$2.$3")
+       .replace(/\.(\d{3})(\d)/,".$1/$2").replace(/(\d{4})(\d)/,"$1-$2");
+    cnpj.value=x;
+  });
+  ["tenantPhone","tenantTel","tenantWhatsapp"].forEach(id=>{
+    const el=$(id);if(!el)return;
+    el.addEventListener("input",()=>{
+      let x=d(el.value).slice(0,11);
+      el.value=x.length>6?"("+x.slice(0,2)+") "+x.slice(2,x.length>10?7:6)+"-"+x.slice(x.length>10?7:6)
+        :x.length>2?"("+x.slice(0,2)+") "+x.slice(2):x;
+    });
+  });
+  /* Ao gerar, guarda o locador atual nos cartões deste navegador. */
+  document.addEventListener("click",e=>{
+    if(!e.target.closest("#btnGerarTop,#btnGerarBottom,#btnGerarDocx,#btnGerarDocxTop"))return;
+    const owner=collectOwner();
+    if(owner.name)mergeOwners([{name:owner.name,details:owner}]);
+    const missing=checks().filter(([,ok])=>!ok).map(([label])=>label);
+    if(missing.length&&!confirm("Ainda falta conferir: "+missing.join(", ")+".\n\nGerar o contrato mesmo assim?")){
+      e.stopImmediatePropagation();e.preventDefault();
+    }
+  },true);
+  renderCards();
+  if(!new URLSearchParams(location.search).get("handoff"))restoreDraft();
+  updateProgress();
+  /* Vindo do BancoImob: busca todos os proprietários para os cartões. */
+  (async()=>{
+    const token=new URLSearchParams(location.search).get("handoff");
+    if(!token)return;
+    try{
+      const r=await fetch(HANDOFF_ENDPOINT+"?action=owners&token="+encodeURIComponent(token),{cache:"no-store"});
+      const data=await readHandoffResponse(r,"Falha ao listar proprietários do BancoImob");
+      mergeOwners(data.owners||[]);
+    }catch(e){}
+  })();
+})();

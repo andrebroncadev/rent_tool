@@ -42,6 +42,25 @@ html[data-theme="dark"] .btn.secondary,html[data-theme="dark"] .pill{background:
 html[data-theme="dark"] .pill.active{background:#41434a;border-color:var(--theme-gold);color:var(--theme-text)}
 html[data-theme="dark"] .hint,html[data-theme="dark"] .topbar p,html[data-theme="dark"] .card-title span{color:var(--theme-muted)}
 
+
+.owner-panel{margin:18px 0}
+.owner-panel-head{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+.owner-panel-head h2{margin:0}
+.owner-search{min-width:min(280px,100%);padding:11px 14px;border:1px solid var(--theme-line);border-radius:999px;background:var(--theme-surface);color:var(--theme-text);font:inherit}
+.owner-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:12px;margin-top:14px}
+.owner-card{display:flex;flex-direction:column;align-items:center;gap:8px;padding:18px 10px 14px;border:1.5px solid var(--theme-line);border-radius:16px;background:var(--theme-surface);color:var(--theme-text);cursor:pointer;font:inherit;text-align:center;transition:border-color .15s,transform .15s}
+.owner-card:hover{transform:translateY(-2px);border-color:var(--theme-gold)}
+.owner-card.selected{border-color:var(--theme-green);box-shadow:0 0 0 2px color-mix(in srgb,var(--theme-green) 35%,transparent)}
+.owner-avatar{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;background:var(--theme-surface-2);color:var(--theme-muted);overflow:hidden}
+.owner-avatar svg{width:40px;height:40px}
+.owner-card b{font-size:.92rem;line-height:1.25;overflow-wrap:anywhere}
+.owner-card small{color:var(--theme-muted);font-size:.75rem}
+.owner-card.blank{border-style:dashed}
+.owner-card.blank .owner-avatar{font-size:34px;font-weight:300;color:var(--theme-gold)}
+.contract-progress{margin-top:14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.contract-progress .chip{padding:6px 11px;border-radius:999px;background:var(--theme-surface-2);color:var(--theme-muted);font-size:.8rem;font-weight:650}
+.contract-progress .chip.ok{background:color-mix(in srgb,var(--theme-green) 18%,transparent);color:var(--theme-green)}
+.draft-note{margin-top:10px;color:var(--theme-muted);font-size:.85rem}
 .contract-reading-guide{margin:18px 0 24px;padding:16px 18px;border:1px solid var(--line);border-left:4px solid var(--navy);border-radius:12px;background:var(--surface);color:var(--text);line-height:1.55}
 .contract-reading-guide strong{font-weight:800}
 </style>
@@ -62,6 +81,19 @@ html[data-theme="dark"] .hint,html[data-theme="dark"] .topbar p,html[data-theme=
     <nav class="section-nav no-print" aria-label="Seções do contrato">
       <a href="#sec-clausulas">1 Cláusulas</a><a href="#sec-locador">2 Locador</a><a href="#sec-imovel">3 Imóvel</a><a href="#sec-datas">4 Datas</a><a href="#sec-valores">5 Valores</a><a href="#sec-assinatura">6 Assinatura</a><a href="#sec-locatario">7 Locatário</a>
     </nav>
+
+
+    <section class="card owner-panel no-print" id="ownerPanel" aria-label="Começar contrato">
+      <div class="card-body">
+        <div class="owner-panel-head">
+          <div><h2>Começar contrato</h2><p class="hint" style="margin:4px 0 0">Toque num proprietário para abrir o contrato já pré-preenchido, ou crie em branco.</p></div>
+          <input class="owner-search" id="ownerSearch" type="search" placeholder="Buscar proprietário…" aria-label="Buscar proprietário">
+        </div>
+        <div class="owner-cards" id="ownerCards"></div>
+        <div class="contract-progress" id="contractProgress" aria-live="polite"></div>
+        <p class="draft-note" id="draftNote"></p>
+      </div>
+    </section>
 
     <form id="contratoForm" novalidate>
       <section class="card" id="sec-clausulas">
