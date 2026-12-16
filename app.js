@@ -155,7 +155,7 @@ function moneyWords(n){
 function ensureSpace(doc,state,need){
   if(state.y+need>268){doc.addPage();state.y=50;pageHeader(doc,currentLogo)}
 }
-function richText(doc,label,runs,state){
+function richText(doc,label,runs,state){if(Array.isArray(window.__cgTextCapture))window.__cgTextCapture.push((label||"")+runs.map(r=>r.text).join(""));
   doc.setFont("helvetica","normal");doc.setFontSize(10.5);
   const width=172,lineH=5,x=20,tokens=[];
   const push=(t,b)=>String(t??"").split(/(\s+)/).forEach(q=>{if(q)tokens.push({t:q,b})});
@@ -175,7 +175,7 @@ function richText(doc,label,runs,state){
   lines.forEach((ln,i)=>{let xx=x;ln.forEach(tok=>{doc.setFont("helvetica",tok.b?"bold":"normal");doc.text(tok.t,xx,state.y+i*lineH);xx+=doc.getTextWidth(tok.t)})});
   state.y+=need;
 }
-function paragraph(doc,label,text,state,opt={}){
+function paragraph(doc,label,text,state,opt={}){if(Array.isArray(window.__cgTextCapture))window.__cgTextCapture.push((label||"")+text);
   doc.setFont("helvetica","normal");doc.setFontSize(10.5);
   const width=172,lineH=5,x=20;
   doc.setFont("helvetica","bold");
@@ -830,7 +830,7 @@ initBancoImobHandoff();
  * assinar no Clicksign e permite adicionar signatários (testemunha,
  * cônjuge etc.) — nenhuma testemunha de início. */
 (function clicksignSigners(){
-  const TYPES=[["lessor","Locador"],["lessee","Locatário"],["broker","Corretor / imobiliária"],["witness","Testemunha"]];
+  const TYPES=[["lessor","Locador"],["lessee","Locatário"],["broker","Corretor / imobiliária"],["witness","Testemunha"],["surety","Fiador"],["intervening","Interveniente"]];
   const typeOptions=sel=>TYPES.map(([v,l])=>'<option value="'+v+'"'+(v===sel?" selected":"")+">"+l+"</option>").join("");
   const contactBlock=(prefix,type)=>`
     <div class="signer-contact" data-signer-block="${prefix}">
@@ -1013,7 +1013,7 @@ initBancoImobHandoff();
         <div id="finalPreviewBox" style="margin-top:12px"></div>
       </div>
     </section>`);
-  const TYPES={lessor:"Locador",lessee:"Locatário",broker:"Corretor / imobiliária",witness:"Testemunha"};
+  const TYPES={lessor:"Locador",lessee:"Locatário",broker:"Corretor / imobiliária",witness:"Testemunha",surety:"Fiador",intervening:"Interveniente"};
   function render(){
     const box=$("finalSigners");if(!box)return;
     const signers=window.cgClicksignSigners?window.cgClicksignSigners():[];
@@ -1056,7 +1056,7 @@ initBancoImobHandoff();
     if(!confirm("Enviar o contrato para assinatura na Clicksign?\n\n"+signers.map(s=>"- "+s.name+" ("+(s.channel==="whatsapp"?"WhatsApp":"e-mail")+": "+s.contact+")").join("\n")))return;
     btn.disabled=true;btn.textContent="Enviando para a Clicksign…";
     try{
-      const blob=await pdf(true);
+      const blob=window.__cgEditedText&&window.cgPdfFromText?await window.cgPdfFromText(window.__cgEditedText):await pdf(true);
       const contentBase64=await new Promise((resolve,reject)=>{
         const reader=new FileReader();
         reader.onload=()=>resolve(String(reader.result).split(",")[1]);
@@ -1075,4 +1075,88 @@ initBancoImobHandoff();
       box.innerHTML='<p class="hint" style="color:var(--theme-red,#b52332)">Não foi possível enviar: '+esc(e.message||"erro desconhecido")+'</p>';
     }finally{btn.disabled=false;btn.textContent="Enviar para assinatura"}
   };
+})();
+
+/* ===== Quem preenche + editar texto antes de enviar ===== */
+(function editBeforeSend(){
+  /* Corretor responsável pelo contrato (quem preenche/assina pela imobiliária). */
+  const panel=document.querySelector("#ownerPanel .card-body");
+  if(panel&&!$("brokerResponsible")){
+    panel.insertAdjacentHTML("beforeend",`
+      <div class="field" style="margin-top:14px;max-width:360px">
+        <label for="brokerResponsible">Quem está preenchendo o contrato</label>
+        <select id="brokerResponsible">
+          <option value="">Selecione o corretor</option>
+          <option>André Bronca</option><option>Érica Bronca</option>
+        </select>
+      </div>`);
+    $("brokerResponsible").addEventListener("change",e=>{
+      if(e.target.value&&$("brokerSignName")){$("brokerSignName").value=e.target.value;$("brokerSignName").dispatchEvent(new Event("input",{bubbles:true}))}
+    });
+  }
+  async function contractText(){
+    window.__cgTextCapture=[];
+    await pdf(true);
+    const parts=window.__cgTextCapture;window.__cgTextCapture=null;
+    return "CONTRATO DE ALUGUEL DE TEMPORADA\n\n"+parts.join("\n\n")
+      +"\n\nSão Sebastião /SP, "+longDate(v("contractDate"))+"."
+      +"\n\nLOCADOR: ________________________    LOCATÁRIO: ________________________"
+      +"\n\nTESTEMUNHAS:\n1ª____________________    2ª____________________";
+  }
+  async function pdfFromText(text){
+    const J=window.jspdf.jsPDF,doc=new J({unit:"mm",format:"a4"}),logo=await loadLogo();
+    let y=49;pageHeader(doc,logo);
+    doc.setFont("helvetica","normal");doc.setFontSize(10.5);
+    text.split(/\n\n+/).forEach((para,i)=>{
+      const lines=doc.splitTextToSize(para.trim(),172);
+      if(y+lines.length*5>272){doc.addPage();y=51;pageHeader(doc,logo)}
+      if(i===0){doc.setFont("helvetica","bold");doc.setFontSize(16);doc.text(para.trim(),105,y,{align:"center"});y+=12;doc.setFont("helvetica","normal");doc.setFontSize(10.5);return}
+      doc.text(lines,20,y);y+=lines.length*5+3;
+    });
+    addPdfFooter(doc);
+    return doc.output("blob");
+  }
+  window.cgPdfFromText=pdfFromText;
+  const summary=$("finalSummary .card-body");
+  if(summary&&!$("btnEditText")){
+    $("btnFinalPreview")?.insertAdjacentHTML("afterend",
+      ' <button type="button" class="btn secondary" id="btnEditText">Editar texto do contrato</button>'
+      +'<div id="editTextBox" style="margin-top:12px"></div>');
+    $("btnEditText").onclick=async()=>{
+      const box=$("editTextBox"),btn=$("btnEditText");
+      btn.disabled=true;btn.textContent="Carregando texto…";
+      try{
+        const text=window.__cgEditedText||await contractText();
+        box.innerHTML='<p class="hint">Edite o texto aqui mesmo, sem salvar arquivo. O que estiver nesta caixa é o que vai para a prévia e para a Clicksign.</p>'
+          +'<textarea id="contractTextEditor" rows="22" style="width:100%;font:inherit;line-height:1.55;padding:12px;border:1px solid var(--theme-line);border-radius:12px;background:var(--theme-surface);color:var(--theme-text)"></textarea>'
+          +'<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">'
+          +'<button type="button" class="btn primary" id="btnSaveEditedText">Usar este texto</button>'
+          +'<button type="button" class="btn secondary" id="btnResetEditedText">Voltar ao texto do formulário</button></div>'
+          +'<p class="hint" id="editedTextStatus"></p>';
+        $("contractTextEditor").value=text;
+        $("btnSaveEditedText").onclick=()=>{
+          window.__cgEditedText=$("contractTextEditor").value;
+          $("editedTextStatus").textContent="Texto editado guardado ✓ A prévia e o envio para assinatura usam esta versão.";
+          $("btnFinalPreview")?.click();
+        };
+        $("btnResetEditedText").onclick=()=>{
+          window.__cgEditedText=null;box.innerHTML="";
+          $("btnFinalPreview")?.click();
+        };
+      }finally{btn.disabled=false;btn.textContent="Editar texto do contrato"}
+    };
+  }
+  /* Prévia e envio usam o texto editado quando ele existe. */
+  const originalPreview=$("btnFinalPreview")?.onclick;
+  if($("btnFinalPreview")){
+    $("btnFinalPreview").onclick=async()=>{
+      if(!window.__cgEditedText)return originalPreview&&originalPreview();
+      const btn=$("btnFinalPreview"),box=$("finalPreviewBox");
+      btn.disabled=true;btn.textContent="Gerando prévia…";
+      try{
+        const blob=await pdfFromText(window.__cgEditedText);
+        box.innerHTML='<iframe src="'+URL.createObjectURL(blob)+'" title="Prévia do contrato editado" style="width:100%;height:640px;border:1px solid var(--theme-line);border-radius:12px;background:#fff"></iframe>';
+      }finally{btn.disabled=false;btn.textContent="Atualizar prévia"}
+    };
+  }
 })();
