@@ -1065,7 +1065,7 @@ initBancoImobHandoff();
       const tenant=(v("tenantName")||"contrato").replace(/[^\wÀ-ÿ -]/g,"").trim();
       const response=await fetch("https://bancoimob-bronca.vercel.app/api/clicksign",{
         method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({filename:"Contrato de locação - "+tenant+".pdf",contentBase64,signers})
+        body:JSON.stringify({filename:"Contrato de locação - "+tenant+".pdf",contentBase64,signers,authEmail:window.__cgAuth?.email||'',authPassword:window.__cgAuth?.password||''})
       });
       const data=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(data.error||"A Clicksign recusou o envio.");
