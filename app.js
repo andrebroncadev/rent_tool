@@ -155,7 +155,7 @@ function moneyWords(n){
 function ensureSpace(doc,state,need){
   if(state.y+need>268){doc.addPage();state.y=50;pageHeader(doc,currentLogo)}
 }
-function richText(doc,label,runs,state){if(Array.isArray(window.__cgTextCapture))window.__cgTextCapture.push((label||"")+runs.map(r=>r.text).join(""));
+function richText(doc,label,runs,state){if(Array.isArray(window.__cgTextCapture))window.__cgTextCapture.push((label?"**"+label+"**":"")+runs.map(r=>r.bold?"**"+r.text+"**":r.text).join(""));
   doc.setFont("helvetica","normal");doc.setFontSize(10.5);
   const width=172,lineH=5,x=20,tokens=[];
   const push=(t,b)=>String(t??"").split(/(\s+)/).forEach(q=>{if(q)tokens.push({t:q,b})});
@@ -175,7 +175,7 @@ function richText(doc,label,runs,state){if(Array.isArray(window.__cgTextCapture)
   lines.forEach((ln,i)=>{let xx=x;ln.forEach(tok=>{doc.setFont("helvetica",tok.b?"bold":"normal");doc.text(tok.t,xx,state.y+i*lineH);xx+=doc.getTextWidth(tok.t)})});
   state.y+=need;
 }
-function paragraph(doc,label,text,state,opt={}){if(Array.isArray(window.__cgTextCapture))window.__cgTextCapture.push((label||"")+text);
+function paragraph(doc,label,text,state,opt={}){if(Array.isArray(window.__cgTextCapture))window.__cgTextCapture.push((label?"**"+label+"**":"")+(opt.boldAll?"**"+text+"**":text));
   doc.setFont("helvetica","normal");doc.setFontSize(10.5);
   const width=172,lineH=5,x=20;
   doc.setFont("helvetica","bold");
@@ -1108,10 +1108,20 @@ initBancoImobHandoff();
     let y=49;pageHeader(doc,logo);
     doc.setFont("helvetica","normal");doc.setFontSize(10.5);
     text.split(/\n\n+/).forEach((para,i)=>{
-      const lines=doc.splitTextToSize(para.trim(),172);
-      if(y+lines.length*5>272){doc.addPage();y=51;pageHeader(doc,logo)}
-      if(i===0){doc.setFont("helvetica","bold");doc.setFontSize(16);doc.text(para.trim(),105,y,{align:"center"});y+=12;doc.setFont("helvetica","normal");doc.setFontSize(10.5);return}
-      doc.text(lines,20,y);y+=lines.length*5+3;
+      para=para.trim();if(!para)return;
+      if(i===0&&para.length<80){doc.setFont("helvetica","bold");doc.setFontSize(16);doc.text(para.replace(/\*\*/g,""),105,y,{align:"center"});y+=12;doc.setFont("helvetica","normal");doc.setFontSize(10.5);return}
+      const tokens=[];
+      para.split(/\*\*/).forEach((chunk,ci)=>chunk.split(/(\s+)/).forEach(w=>{if(w)tokens.push({t:w,b:ci%2===1})}));
+      let x=20;
+      const newline=()=>{x=20;y+=5;if(y>272){doc.addPage();y=51;pageHeader(doc,logo)}};
+      tokens.forEach(tok=>{
+        doc.setFont("helvetica",tok.b?"bold":"normal");
+        const w=doc.getTextWidth(tok.t);
+        if(x>20&&x+w>192)newline();
+        if(x===20&&/^\s+$/.test(tok.t))return;
+        doc.text(tok.t,x,y);x+=w;
+      });
+      y+=8;if(y>272){doc.addPage();y=51;pageHeader(doc,logo)}
     });
     addPdfFooter(doc);
     return doc.output("blob");
@@ -1127,7 +1137,7 @@ initBancoImobHandoff();
       btn.disabled=true;btn.textContent="Carregando texto…";
       try{
         const text=window.__cgEditedText||await contractText();
-        box.innerHTML='<p class="hint">Edite o texto aqui mesmo, sem salvar arquivo. O que estiver nesta caixa é o que vai para a prévia e para a Clicksign.</p>'
+        box.innerHTML='<p class="hint">Edite o texto aqui mesmo, sem salvar arquivo. <b>**texto entre asteriscos**</b> sai em negrito no PDF; linha em branco separa um parágrafo do outro. O que estiver nesta caixa é o que vai para a prévia e para a Clicksign.</p>'
           +'<textarea id="contractTextEditor" rows="22" style="width:100%;font:inherit;line-height:1.55;padding:12px;border:1px solid var(--theme-line);border-radius:12px;background:var(--theme-surface);color:var(--theme-text)"></textarea>'
           +'<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">'
           +'<button type="button" class="btn primary" id="btnSaveEditedText">Usar este texto</button>'
