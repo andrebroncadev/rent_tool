@@ -994,3 +994,51 @@ initBancoImobHandoff();
   });
   renderExtras();collectExtras();renderSummary();
 })();
+
+/* ===== Resumo final: signatários + prévia do documento ===== */
+(function finalSummary(){
+  const guide=document.querySelector(".contract-reading-guide");
+  if(!guide||$("finalSummary"))return;
+  guide.insertAdjacentHTML("beforebegin",`
+    <section class="card no-print" id="finalSummary">
+      <div class="card-title"><h2>Resumo antes de gerar</h2></div>
+      <div class="card-body">
+        <h3 class="subhead">Signatários no Clicksign</h3>
+        <div id="finalSigners"></div>
+        <h3 class="subhead" style="margin-top:18px">Prévia do documento</h3>
+        <p class="hint">Veja como o contrato vai sair antes de gerar o PDF ou enviar para assinatura.</p>
+        <button type="button" class="btn secondary" id="btnFinalPreview">Atualizar prévia</button>
+        <div id="finalPreviewBox" style="margin-top:12px"></div>
+      </div>
+    </section>`);
+  const TYPES={lessor:"Locador",lessee:"Locatário",broker:"Corretor / imobiliária",party:"Parte",witness:"Testemunha",sign:"Apenas assinar"};
+  function render(){
+    const box=$("finalSigners");if(!box)return;
+    const signers=window.cgClicksignSigners?window.cgClicksignSigners():[];
+    box.innerHTML=signers.length?signers.map(s=>{
+      const ready=s.name&&s.contact;
+      return '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:9px 12px;border:1px solid var(--theme-line);border-radius:10px;margin-top:8px">'
+        +'<b>'+esc(s.name||"(sem nome)")+'</b><span>'+esc(TYPES[s.type]||s.type)+'</span>'
+        +'<span>'+(s.channel==="whatsapp"?"WhatsApp":"E-mail")+': '+esc(s.contact||"não informado")+'</span>'
+        +'<span style="margin-left:auto;color:'+(ready?"var(--theme-green,#26734d)":"var(--theme-red,#b52332)")+'">'+(ready?"pronto para assinar ✓":"falta nome/contato")+'</span></div>';
+    }).join(""):'<p class="hint">Nenhum signatário ainda.</p>';
+  }
+  document.querySelector("#contratoForm")?.addEventListener("input",render);
+  document.querySelector("#contratoForm")?.addEventListener("change",render);
+  document.addEventListener("click",e=>{if(e.target.closest("[data-channel],[data-extra-remove],#btnAddSigner"))setTimeout(render,50)});
+  let previewUrl=null;
+  $("btnFinalPreview").onclick=async()=>{
+    const btn=$("btnFinalPreview"),box=$("finalPreviewBox");
+    btn.disabled=true;btn.textContent="Gerando prévia…";
+    try{
+      const blob=await pdf(true);
+      if(previewUrl)URL.revokeObjectURL(previewUrl);
+      previewUrl=URL.createObjectURL(blob);
+      box.innerHTML='<iframe src="'+previewUrl+'" title="Prévia do contrato" style="width:100%;height:640px;border:1px solid var(--theme-line);border-radius:12px;background:#fff"></iframe>'
+        +'<p class="hint" style="margin-top:8px">Se algo estiver errado, corrija acima e toque em Atualizar prévia.</p>';
+    }catch(e){
+      box.innerHTML='<p class="hint">Não foi possível gerar a prévia agora. Confira os campos do contrato e tente de novo.</p>';
+    }finally{btn.disabled=false;btn.textContent="Atualizar prévia"}
+  };
+  render();
+})();
