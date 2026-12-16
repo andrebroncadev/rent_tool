@@ -830,7 +830,7 @@ initBancoImobHandoff();
  * assinar no Clicksign e permite adicionar signatários (testemunha,
  * cônjuge etc.) — nenhuma testemunha de início. */
 (function clicksignSigners(){
-  const TYPES=[["lessor","Locador"],["lessee","Locatário"],["broker","Corretor / imobiliária"],["witness","Testemunha"],["surety","Fiador"],["intervening","Interveniente"]];
+  const TYPES=[["lessor","Locador"],["lessee","Locatário"],["broker","Corretor / imobiliária"],["witness","Testemunha"]];
   const typeOptions=sel=>TYPES.map(([v,l])=>'<option value="'+v+'"'+(v===sel?" selected":"")+">"+l+"</option>").join("");
   const contactBlock=(prefix,type)=>`
     <div class="signer-contact" data-signer-block="${prefix}">
@@ -1013,7 +1013,7 @@ initBancoImobHandoff();
         <div id="finalPreviewBox" style="margin-top:12px"></div>
       </div>
     </section>`);
-  const TYPES={lessor:"Locador",lessee:"Locatário",broker:"Corretor / imobiliária",witness:"Testemunha",surety:"Fiador",intervening:"Interveniente"};
+  const TYPES={lessor:"Locador",lessee:"Locatário",broker:"Corretor / imobiliária",witness:"Testemunha"};
   function render(){
     const box=$("finalSigners");if(!box)return;
     const signers=window.cgClicksignSigners?window.cgClicksignSigners():[];
@@ -1185,4 +1185,43 @@ initBancoImobHandoff();
       alert("Falta preencher:\n\n• "+list.join("\n• "));
     }
   },true);
+})();
+
+/* ===== Página privada: login do BancoImob para abrir o contrato ===== */
+(function privatePage(){
+  const overlay=document.createElement("div");
+  overlay.id="cgLoginOverlay";
+  overlay.style.cssText="position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;background:var(--theme-bg,#f3f4f6)";
+  overlay.innerHTML=`<form id="cgLoginForm" style="width:100%;max-width:380px;background:var(--theme-surface,#fff);border:1px solid var(--theme-line,#e5e7eb);border-radius:18px;padding:26px;box-shadow:0 18px 50px rgba(0,0,0,.14)">
+    <h1 style="margin:0 0 6px;font-size:1.35rem">Contract Generator</h1>
+    <p style="margin:0 0 18px;opacity:.75;line-height:1.5">Área privada da equipe. Entre com o mesmo e-mail e senha do BancoImob para ver e preencher contratos.</p>
+    <div class="field" style="margin-bottom:12px"><label for="cgLoginEmail">E-mail do BancoImob</label>
+      <input id="cgLoginEmail" type="email" autocomplete="username" required></div>
+    <div class="field" style="margin-bottom:16px"><label for="cgLoginPassword">Senha</label>
+      <input id="cgLoginPassword" type="password" autocomplete="current-password" required></div>
+    <button class="btn primary" type="submit" id="cgLoginBtn" style="width:100%">Entrar</button>
+    <p id="cgLoginError" style="margin:12px 0 0;color:#b91c1c;min-height:1.2em"></p>
+  </form>`;
+  document.body.appendChild(overlay);
+  document.body.style.overflow="hidden";
+  try{const saved=localStorage.getItem("cgLoginEmail");if(saved)$("cgLoginEmail").value=saved}catch(e){}
+  $("cgLoginForm").addEventListener("submit",async e=>{
+    e.preventDefault();
+    const email=$("cgLoginEmail").value.trim(),password=$("cgLoginPassword").value;
+    const btn=$("cgLoginBtn"),err=$("cgLoginError");
+    btn.disabled=true;btn.textContent="Entrando…";err.textContent="";
+    try{
+      const r=await fetch("https://bancoimob-bronca.vercel.app/api/cg-login",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({email,password})});
+      const data=await r.json().catch(()=>({}));
+      if(!r.ok)throw new Error(data.error||"Não foi possível entrar.");
+      window.__cgAuth={email,password};
+      try{localStorage.setItem("cgLoginEmail",email)}catch(e2){}
+      overlay.remove();document.body.style.overflow="";
+    }catch(ex){
+      err.textContent=ex.message;
+      btn.disabled=false;btn.textContent="Entrar";
+    }
+  });
 })();
