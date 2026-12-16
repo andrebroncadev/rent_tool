@@ -680,6 +680,7 @@ initBancoImobHandoff();
       if(owner)applyOwner(owner);
     });
   }
+  function showContract(){document.body.classList.remove("cg-start")}
   function setVal(id,value){const el=$(id);if(el)el.value=value||""}
   function applyOwner(owner){
     const p=owner.details||{};
@@ -697,7 +698,7 @@ initBancoImobHandoff();
     if(p.bankCode)setVal("ownerBankCode",p.bankCode);
     setVal("ownerAgency",p.agency);if(p.accountType)setVal("ownerAccountType",p.accountType);
     setVal("ownerAccount",p.account);setVal("ownerPix",p.pix);
-    selectedOwner=owner.name;renderCards();updateProgress();saveDraft();
+    selectedOwner=owner.name;renderCards();updateProgress();saveDraft();showContract();
     document.querySelector("#sec-locador")?.scrollIntoView({behavior:"smooth",block:"start"});
   }
   function blankContract(){
@@ -710,7 +711,7 @@ initBancoImobHandoff();
     selectedOwner="";
     try{localStorage.removeItem(DRAFT_KEY)}catch(e){}
     const note=$("draftNote");if(note)note.textContent="";
-    money();dates();updateInstallmentBalances();renderCards();updateProgress();
+    money();dates();updateInstallmentBalances();renderCards();updateProgress();showContract();
     document.querySelector("#sec-clausulas")?.scrollIntoView({behavior:"smooth",block:"start"});
   }
   /* Conferência rápida: o que já está pronto e o que falta. */
@@ -798,7 +799,7 @@ initBancoImobHandoff();
     }
   },true);
   renderCards();
-  if(!new URLSearchParams(location.search).get("handoff"))restoreDraft();
+  if(new URLSearchParams(location.search).get("handoff"))showContract();else restoreDraft();
   updateProgress();
   /* Vindo do BancoImob: busca todos os proprietários para os cartões. */
   (async()=>{

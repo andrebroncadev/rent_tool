@@ -63,9 +63,13 @@ html[data-theme="dark"] .hint,html[data-theme="dark"] .topbar p,html[data-theme=
 .draft-note{margin-top:10px;color:var(--theme-muted);font-size:.85rem}
 .contract-reading-guide{margin:18px 0 24px;padding:16px 18px;border:1px solid var(--line);border-left:4px solid var(--navy);border-radius:12px;background:var(--surface);color:var(--text);line-height:1.55}
 .contract-reading-guide strong{font-weight:800}
+/* Tela inicial: só o painel Começar contrato (busca, cartões dos
+ * proprietários salvos do BancoImob, criar em branco e conferência).
+ * O contrato aparece ao tocar num cartão ou criar em branco. */
+body.cg-start #contratoForm,body.cg-start .section-nav,body.cg-start .topbar .actions,body.cg-start .bottom{display:none!important}
 </style>
 </head>
-<body>
+<body class="cg-start">
   <main class="app">
     <header class="topbar">
       <div>
