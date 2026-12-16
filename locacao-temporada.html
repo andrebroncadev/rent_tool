@@ -47,7 +47,7 @@ html[data-theme="dark"] .hint,html[data-theme="dark"] .topbar p,html[data-theme=
 .owner-panel-head{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
 .owner-panel-head h2{margin:0}
 .owner-search{min-width:min(280px,100%);padding:11px 14px;border:1px solid var(--theme-line);border-radius:999px;background:var(--theme-surface);color:var(--theme-text);font:inherit}
-.owner-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:12px;margin-top:14px}
+.owner-cards{display:flex;gap:12px;margin-top:14px;overflow-x:auto;padding:4px 2px 12px;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch}.owner-cards .owner-card{flex:0 0 128px;scroll-snap-align:start}.owner-cards .hint{flex:1 0 200px;align-self:center}
 .owner-card{display:flex;flex-direction:column;align-items:center;gap:8px;padding:18px 10px 14px;border:1.5px solid var(--theme-line);border-radius:16px;background:var(--theme-surface);color:var(--theme-text);cursor:pointer;font:inherit;text-align:center;transition:border-color .15s,transform .15s}
 .owner-card:hover{transform:translateY(-2px);border-color:var(--theme-gold)}
 .owner-card.selected{border-color:var(--theme-green);box-shadow:0 0 0 2px color-mix(in srgb,var(--theme-green) 35%,transparent)}
@@ -94,7 +94,6 @@ body.cg-start #contratoForm,body.cg-start .section-nav,body.cg-start .topbar .ac
           <input class="owner-search" id="ownerSearch" type="search" placeholder="Buscar proprietário…" aria-label="Buscar proprietário">
         </div>
         <div class="owner-cards" id="ownerCards"></div>
-        <div class="contract-progress" id="contractProgress" aria-live="polite"></div>
         <p class="draft-note" id="draftNote"></p>
       </div>
     </section>

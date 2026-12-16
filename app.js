@@ -801,6 +801,16 @@ initBancoImobHandoff();
   renderCards();
   if(new URLSearchParams(location.search).get("handoff"))showContract();else restoreDraft();
   updateProgress();
+  /* Proprietários salvos no BancoImob direto nos cartões (só nomes;
+   * dados completos vêm do handoff ou do cache deste navegador). */
+  (async()=>{
+    try{
+      const r=await fetch(HANDOFF_ENDPOINT+"?action=owner-names",{cache:"no-store"});
+      if(!r.ok)return;
+      const data=await r.json().catch(()=>({}));
+      if(Array.isArray(data.owners)&&data.owners.length)mergeOwners(data.owners);
+    }catch(e){}
+  })();
   /* Vindo do BancoImob: busca todos os proprietários para os cartões. */
   (async()=>{
     const token=new URLSearchParams(location.search).get("handoff");
