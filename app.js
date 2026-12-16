@@ -802,15 +802,18 @@ initBancoImobHandoff();
   if(new URLSearchParams(location.search).get("handoff"))showContract();else restoreDraft();
   updateProgress();
   /* Proprietários salvos no BancoImob direto nos cartões (só nomes;
-   * dados completos vêm do handoff ou do cache deste navegador). */
-  (async()=>{
+   * dados completos vêm do handoff ou do cache deste navegador).
+   * Só depois do login: a lista de nomes também é privada. */
+  window.cgLoadOwnerNames=async(auth)=>{
     try{
-      const r=await fetch(HANDOFF_ENDPOINT+"?action=owner-names",{cache:"no-store"});
+      const r=await fetch(HANDOFF_ENDPOINT+"?action=owner-names",{
+        method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",
+        body:JSON.stringify(auth||{})});
       if(!r.ok)return;
       const data=await r.json().catch(()=>({}));
       if(Array.isArray(data.owners)&&data.owners.length)mergeOwners(data.owners);
     }catch(e){}
-  })();
+  };
   /* Vindo do BancoImob: busca todos os proprietários para os cartões. */
   (async()=>{
     const token=new URLSearchParams(location.search).get("handoff");
@@ -1240,6 +1243,7 @@ initBancoImobHandoff();
       window.__cgAuth={email,password};
       try{localStorage.setItem("cgLoginEmail",email)}catch(e2){}
       overlay.remove();document.body.style.overflow="";
+      window.cgLoadOwnerNames?.({email,password});
     }catch(ex){
       err.textContent=ex.message;
       btn.disabled=false;btn.textContent="Entrar";
