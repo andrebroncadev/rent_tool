@@ -822,3 +822,175 @@ initBancoImobHandoff();
     }catch(e){}
   })();
 })();
+
+/* ===== Assinatura Clicksign: contatos por parte + signatários extras =====
+ * Locador, locatário e imobiliária têm, nas suas próprias seções, o canal
+ * de assinatura (E-mail ou WhatsApp, com formatação) e o tipo de
+ * assinatura (pré-preenchido, editável). A seção 6 mostra quem vai
+ * assinar no Clicksign e permite adicionar signatários (testemunha,
+ * cônjuge etc.) — nenhuma testemunha de início. */
+(function clicksignSigners(){
+  const TYPES=[["lessor","Locador"],["lessee","Locatário"],["broker","Corretor / imobiliária"],["party","Parte"],["witness","Testemunha"],["sign","Apenas assinar"]];
+  const typeOptions=sel=>TYPES.map(([v,l])=>'<option value="'+v+'"'+(v===sel?" selected":"")+">"+l+"</option>").join("");
+  const contactBlock=(prefix,type)=>`
+    <div class="signer-contact" data-signer-block="${prefix}">
+      <div class="toggle-row no-print" role="group" aria-label="Canal de assinatura">
+        <button class="pill active" type="button" data-channel="email">E-mail</button>
+        <button class="pill" type="button" data-channel="whatsapp">WhatsApp</button>
+      </div>
+      <div class="grid">
+        <div class="field c6"><label>Assinatura no Clicksign — <span data-channel-label>e-mail</span></label>
+          <input id="${prefix}SignContact" type="email" placeholder="nome@email.com" autocomplete="email">
+          <div class="status" data-contact-status></div></div>
+        <div class="field c4"><label>Tipo de assinatura</label>
+          <select id="${prefix}SignType">${typeOptions(type)}</select></div>
+      </div>
+    </div>`;
+  function mount(sectionSelector,prefix,type){
+    const sec=document.querySelector(sectionSelector+" .card-body");
+    if(!sec||document.querySelector('[data-signer-block="'+prefix+'"]'))return;
+    sec.insertAdjacentHTML("beforeend",contactBlock(prefix,type));
+  }
+  mount("#sec-locador","owner","lessor");
+  mount("#sec-locatario","tenant","lessee");
+  /* Imobiliária: nome de quem assina + contato, junto aos dados bancários dela. */
+  const brokerCard=[...document.querySelectorAll("#sec-valores .bank-card")][1];
+  if(brokerCard&&!document.querySelector('[data-signer-block="broker"]')){
+    brokerCard.insertAdjacentHTML("beforeend",
+      '<div class="field" style="margin-top:10px"><label>Quem assina pela imobiliária</label><input id="brokerSignName" placeholder="Nome do corretor"></div>'
+      +contactBlock("broker","broker"));
+  }
+  /* Canal E-mail/WhatsApp com formatação e validação. */
+  function wireChannel(block){
+    const input=block.querySelector("input[id$='SignContact']"),label=block.querySelector("[data-channel-label]"),status=block.querySelector("[data-contact-status]");
+    if(!input)return;
+    const setChannel=channel=>{
+      block.dataset.channel=channel;
+      block.querySelectorAll("[data-channel]").forEach(b=>b.classList.toggle("active",b.dataset.channel===channel));
+      label.textContent=channel==="email"?"e-mail":"WhatsApp";
+      input.type=channel==="email"?"email":"tel";
+      input.placeholder=channel==="email"?"nome@email.com":"(12) 98888-8888";
+      input.autocomplete=channel==="email"?"email":"tel";
+      validate();
+    };
+    const validate=()=>{
+      const value=input.value.trim();let ok=true,msg="";
+      if(value){
+        if(block.dataset.channel==="whatsapp"){
+          const d=value.replace(/\D/g,"").slice(0,11);
+          input.value=d.length>6?"("+d.slice(0,2)+") "+d.slice(2,d.length>10?7:6)+"-"+d.slice(d.length>10?7:6):d.length>2?"("+d.slice(0,2)+") "+d.slice(2):d;
+          ok=d.length===10||d.length===11;msg=ok?"WhatsApp válido ✓":"Confira o WhatsApp com DDD";
+        }else{
+          ok=/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value);msg=ok?"E-mail válido ✓":"Confira o e-mail";
+        }
+      }
+      status.textContent=msg;status.style.color=ok?"var(--theme-green,#26734d)":"var(--theme-red,#b52332)";
+      input.setCustomValidity(value&&!ok?msg:"");
+    };
+    block.querySelectorAll("[data-channel]").forEach(b=>b.onclick=()=>{setChannel(b.dataset.channel);renderSummary()});
+    input.addEventListener("input",()=>{validate();renderSummary()});
+    block.querySelector("select")?.addEventListener("change",renderSummary);
+    setChannel(block.dataset.channel||"email");
+  }
+  /* Seção 6: quem assina + adicionar signatário (nenhuma testemunha de início). */
+  const sec6=document.querySelector("#sec-assinatura .card-body");
+  let extras=[];
+  try{extras=JSON.parse(localStorage.getItem("cgExtraSignersV1")||"[]")||[]}catch(e){extras=[]}
+  if(sec6){
+    sec6.querySelectorAll(".field").forEach(f=>{
+      if(f.querySelector("#w1Name,#w1Rg,#w1Cpf,#w2Name,#w2Rg,#w2Cpf"))f.style.display="none";
+    });
+    sec6.insertAdjacentHTML("beforeend",`
+      <h3 class="subhead">Quem assina no Clicksign</h3>
+      <div id="signersSummary"></div>
+      <div id="extraSigners"></div>
+      <button type="button" class="btn secondary no-print" id="btnAddSigner" style="margin-top:12px">+ Adicionar signatário</button>
+      <p class="hint">Testemunha, cônjuge ou outra parte: adicione quantos precisar. Nenhuma testemunha vem de início.</p>`);
+  }
+  function extraHtml(s,i){
+    return `<div class="signer-extra" data-extra="${i}" style="border:1px solid var(--theme-line);border-radius:12px;padding:12px;margin-top:12px">
+      <div class="grid">
+        <div class="field c6"><label>Nome do signatário</label><input data-extra-name value="${esc(s.name||"")}" placeholder="Nome completo"></div>
+        <div class="field c3"><label>RG</label><input data-extra-rg value="${esc(s.rg||"")}"></div>
+        <div class="field c3"><label>CPF</label><input data-extra-cpf class="cpf" maxlength="14" value="${esc(s.cpf||"")}"></div>
+      </div>
+      <div class="signer-contact" data-signer-block="extra${i}" data-channel="${s.channel||"email"}">
+        <div class="toggle-row no-print" role="group" aria-label="Canal de assinatura">
+          <button class="pill" type="button" data-channel="email">E-mail</button>
+          <button class="pill" type="button" data-channel="whatsapp">WhatsApp</button>
+        </div>
+        <div class="grid">
+          <div class="field c6"><label>Assinatura no Clicksign — <span data-channel-label>e-mail</span></label>
+            <input id="extra${i}SignContact" value="${esc(s.contact||"")}">
+            <div class="status" data-contact-status></div></div>
+          <div class="field c4"><label>Tipo de assinatura</label>
+            <select id="extra${i}SignType">${typeOptions(s.type||"witness")}</select></div>
+        </div>
+      </div>
+      <button type="button" class="btn secondary no-print" data-extra-remove style="margin-top:8px">Remover signatário</button>
+    </div>`;
+  }
+  function collectExtras(){
+    extras=[...document.querySelectorAll("[data-extra]")].map(box=>({
+      name:box.querySelector("[data-extra-name]").value.trim(),
+      rg:box.querySelector("[data-extra-rg]").value.trim(),
+      cpf:box.querySelector("[data-extra-cpf]").value.trim(),
+      channel:box.querySelector("[data-signer-block]").dataset.channel||"email",
+      contact:box.querySelector("input[id$='SignContact']").value.trim(),
+      type:box.querySelector("select").value
+    }));
+    try{localStorage.setItem("cgExtraSignersV1",JSON.stringify(extras))}catch(e){}
+    /* Mantém o PDF: as duas primeiras testemunhas preenchem w1/w2. */
+    const witnesses=extras.filter(s=>s.type==="witness");
+    [["w1Name","w1Rg","w1Cpf",witnesses[0]],["w2Name","w2Rg","w2Cpf",witnesses[1]]].forEach(([n,r,c,w])=>{
+      if($(n))$(n).value=w?.name||"";if($(r))$(r).value=w?.rg||"";if($(c))$(c).value=w?.cpf||"";
+    });
+  }
+  function renderExtras(){
+    const box=$("extraSigners");if(!box)return;
+    box.innerHTML=extras.map(extraHtml).join("");
+    box.querySelectorAll("[data-signer-block]").forEach(wireChannel);
+    box.querySelectorAll("[data-extra]").forEach(el=>{
+      el.addEventListener("input",()=>{collectExtras();renderSummary()});
+      el.querySelector("select").addEventListener("change",()=>{collectExtras();renderSummary()});
+      el.querySelector("[data-extra-remove]").onclick=()=>{collectExtras();extras.splice(Number(el.dataset.extra),1);try{localStorage.setItem("cgExtraSignersV1",JSON.stringify(extras))}catch(e){}renderExtras();collectExtras();renderSummary()};
+    });
+  }
+  function partySigner(prefix,name){
+    const block=document.querySelector('[data-signer-block="'+prefix+'"]');
+    if(!block)return null;
+    return {name:name||"",channel:block.dataset.channel||"email",
+      contact:($(prefix+"SignContact")?.value||"").trim(),
+      type:$(prefix+"SignType")?.value||"sign"};
+  }
+  function allSigners(){
+    const ownerName=v("ownerPfName")||v("ownerName");
+    return [
+      partySigner("owner",ownerName),
+      partySigner("tenant",v("tenantName")),
+      partySigner("broker",v("brokerSignName")),
+      ...extras.map(s=>({name:s.name,channel:s.channel,contact:s.contact,type:s.type}))
+    ].filter(Boolean);
+  }
+  window.cgClicksignSigners=allSigners;
+  function renderSummary(){
+    const box=$("signersSummary");if(!box)return;
+    const label=t=>(TYPES.find(([v])=>v===t)||[])[1]||t;
+    box.innerHTML=allSigners().map(s=>{
+      const ready=s.name&&s.contact;
+      return '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:9px 12px;border:1px solid var(--theme-line);border-radius:10px;margin-top:8px">'
+        +'<b>'+esc(s.name||"(sem nome)")+'</b>'
+        +'<span>'+esc(label(s.type))+'</span>'
+        +'<span>'+(s.channel==="whatsapp"?"WhatsApp":"E-mail")+': '+esc(s.contact||"não informado")+'</span>'
+        +'<span style="margin-left:auto;color:'+(ready?"var(--theme-green,#26734d)":"var(--theme-red,#b52332)")+'">'+(ready?"pronto ✓":"falta nome/contato")+'</span></div>';
+    }).join("");
+  }
+  document.querySelectorAll("#sec-locador [data-signer-block],#sec-locatario [data-signer-block],#sec-valores [data-signer-block]").forEach(wireChannel);
+  ["ownerPfName","ownerName","tenantName","brokerSignName"].forEach(id=>$(id)?.addEventListener("input",renderSummary));
+  $("btnAddSigner")?.addEventListener("click",()=>{
+    collectExtras();extras.push({name:"",rg:"",cpf:"",channel:"email",contact:"",type:"witness"});
+    renderExtras();collectExtras();renderSummary();
+    document.querySelector("[data-extra]:last-child [data-extra-name]")?.focus();
+  });
+  renderExtras();collectExtras();renderSummary();
+})();
