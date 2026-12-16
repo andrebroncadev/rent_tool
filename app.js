@@ -1065,7 +1065,7 @@ initBancoImobHandoff();
       const tenant=(v("tenantName")||"contrato").replace(/[^\wÀ-ÿ -]/g,"").trim();
       const response=await fetch("https://bancoimob-bronca.vercel.app/api/clicksign",{
         method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({filename:"Contrato de locação - "+tenant+".pdf",contentBase64,signers,authEmail:window.__cgAuth?.email||'',authPassword:window.__cgAuth?.password||''})
+        body:JSON.stringify({filename:"Contrato de locação - "+tenant+".pdf",contentBase64,signers,authEmail:window.__cgAuth?.email||'',authPassword:window.__cgAuth?.password||'',handoffToken:window.__cgAuth?.handoffToken||''})
       });
       const data=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(data.error||"A Clicksign recusou o envio.");
@@ -1189,6 +1189,10 @@ initBancoImobHandoff();
 
 /* ===== Página privada: login do BancoImob para abrir o contrato ===== */
 (function privatePage(){
+  /* Vindo do BancoImob já logado (link com handoff), passa direto:
+     a senha já foi colocada lá. Acesso direto pede login. */
+  const handoff=new URLSearchParams(location.search).get("handoff");
+  if(handoff){window.__cgAuth={handoffToken:handoff};return}
   const overlay=document.createElement("div");
   overlay.id="cgLoginOverlay";
   overlay.style.cssText="position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;background:var(--theme-bg,#f3f4f6)";
