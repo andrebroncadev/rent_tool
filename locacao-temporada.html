@@ -83,7 +83,7 @@ body.cg-start #contratoForm,body.cg-start .section-nav,body.cg-start .topbar .ac
     </header>
 
     <nav class="section-nav no-print" aria-label="Seções do contrato">
-      <a href="#sec-clausulas">1 Cláusulas</a><a href="#sec-locador">2 Locador</a><a href="#sec-imovel">3 Imóvel</a><a href="#sec-datas">4 Datas</a><a href="#sec-valores">5 Valores</a><a href="#sec-assinatura">6 Assinatura</a><a href="#sec-locatario">7 Locatário</a>
+      <a href="#sec-clausulas">1 Cláusulas</a><a href="#sec-locador">2 Locador</a><a href="#sec-imovel">3 Imóvel</a><a href="#sec-datas">4 Datas</a><a href="#sec-valores">5 Valores</a><a href="#sec-locatario">6 Locatário</a><a href="#sec-assinatura">7 Assinatura</a>
     </nav>
 
 
@@ -223,17 +223,8 @@ body.cg-start #contratoForm,body.cg-start .section-nav,body.cg-start .topbar .ac
         </div>
       </section>
 
-      <section class="card" id="sec-assinatura">
-        <div class="card-title"><h2>6. Assinatura e testemunhas</h2></div>
-        <div class="card-body"><div class="grid">
-          <div class="field c3"><label for="contractDate">Data do contrato</label><input id="contractDate" type="date"></div>
-          <div class="field c4"><label for="w1Name">1ª testemunha - nome</label><input id="w1Name"></div><div class="field c4"><label for="w1Rg">RG</label><input id="w1Rg"></div><div class="field c4"><label for="w1Cpf">CPF</label><input id="w1Cpf" class="cpf" maxlength="14"></div>
-          <div class="field c4"><label for="w2Name">2ª testemunha - nome</label><input id="w2Name"></div><div class="field c4"><label for="w2Rg">RG</label><input id="w2Rg"></div><div class="field c4"><label for="w2Cpf">CPF</label><input id="w2Cpf" class="cpf" maxlength="14"></div>
-        </div></div>
-      </section>
-
       <section class="card" id="sec-locatario">
-        <div class="card-title"><h2>7. Locatário</h2></div>
+        <div class="card-title"><h2>6. Locatário</h2></div>
         <div class="card-body">
           <div class="grid">
             <div class="field c6"><label for="tenantName">Nome completo</label><input id="tenantName"></div>
@@ -251,19 +242,20 @@ body.cg-start #contratoForm,body.cg-start .section-nav,body.cg-start .topbar .ac
             <div class="field c3"><label for="tenantCity">Cidade</label><input id="tenantCity"></div>
             <div class="field c1"><label for="tenantUf">UF</label><input id="tenantUf" maxlength="2"></div>
           </div>
-          <div class="grid">
-            <div class="field c3"><label for="tenantEmail">E-mail (contato)</label><input id="tenantEmail" type="email"></div>
-            <div class="field c2"><label for="tenantPhone">Telefone (contato)</label><input id="tenantPhone"></div>
-          </div>
         </div>
       </section>
 
-      <div class="contract-reading-guide" role="note">
-        <strong>Dica:</strong> leia a página do começo ao fim para garantir que o contrato sairá certo.
-      </div>
+      <section class="card" id="sec-assinatura">
+        <div class="card-title"><h2>7. Assinatura e testemunhas</h2></div>
+        <div class="card-body"><div class="grid">
+          <div class="field c3"><label for="contractDate">Data do contrato</label><input id="contractDate" type="date"></div>
+          <div class="field c4"><label for="w1Name">1ª testemunha - nome</label><input id="w1Name"></div><div class="field c4"><label for="w1Rg">RG</label><input id="w1Rg"></div><div class="field c4"><label for="w1Cpf">CPF</label><input id="w1Cpf" class="cpf" maxlength="14"></div>
+          <div class="field c4"><label for="w2Name">2ª testemunha - nome</label><input id="w2Name"></div><div class="field c4"><label for="w2Rg">RG</label><input id="w2Rg"></div><div class="field c4"><label for="w2Cpf">CPF</label><input id="w2Cpf" class="cpf" maxlength="14"></div>
+        </div></div>
+      </section>
 
       <footer class="bottom no-print">
-        <div class="actions"><button class="btn secondary" type="button" id="btnPreview">Pré-visualizar</button><button class="btn secondary" type="button" id="btnGerarDocx">Salvar como DOCX</button><button class="btn primary" type="button" id="btnGerarBottom">Gerar PDF</button></div>
+        <div class="actions"><button class="btn secondary" type="button" id="btnGerarDocx">Salvar como DOCX</button><button class="btn primary" type="button" id="btnGerarBottom">Gerar PDF</button></div>
       </footer>
     </form>
   </main>

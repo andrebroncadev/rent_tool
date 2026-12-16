@@ -424,7 +424,7 @@ async function preview(){
   }catch(e){w.close();alert(e.message||"Não foi possível gerar a pré-visualização.")}
 }
 ["btnGerarTop","btnGerarBottom"].forEach(id=>$(id).onclick=()=>saveOwnerAndRun(()=>pdf(false)));
-$("btnPreview").onclick=()=>{previewWindow=window.open("about:blank","_blank");saveOwnerAndRun(preview,{preview:true});};
+if($("btnPreview"))$("btnPreview").onclick=()=>{previewWindow=window.open("about:blank","_blank");saveOwnerAndRun(preview,{preview:true});};
 $("btnGerarDocx").onclick=()=>saveOwnerAndRun(saveDocx);
 $("btnGerarDocxTop").onclick=()=>saveOwnerAndRun(saveDocx);
 $("btnLimpar").onclick=()=>{if(confirm("Limpar todos os campos?"))location.reload()};
@@ -997,7 +997,7 @@ initBancoImobHandoff();
 
 /* ===== Resumo final: signatários + prévia do documento ===== */
 (function finalSummary(){
-  const guide=document.querySelector(".contract-reading-guide");
+  const guide=document.querySelector("footer.bottom")||document.querySelector(".contract-reading-guide");
   if(!guide||$("finalSummary"))return;
   guide.insertAdjacentHTML("beforebegin",`
     <section class="card no-print" id="finalSummary">
@@ -1159,4 +1159,30 @@ initBancoImobHandoff();
       }finally{btn.disabled=false;btn.textContent="Atualizar prévia"}
     };
   }
+})();
+
+
+/* Campo faltando = alert antes de gerar/enviar, listando o que falta. */
+(function missingFieldsAlert(){
+  const OPTIONAL=/complemento/i;
+  function missing(){
+    const out=[];
+    document.querySelectorAll("#contratoForm input,#contratoForm select,#contratoForm textarea").forEach(el=>{
+      if(el.type==="hidden"||el.type==="checkbox"||el.type==="radio"||el.type==="file")return;
+      if(el.offsetParent===null)return;
+      if(String(el.value||"").trim())return;
+      const label=el.closest(".field")?.querySelector("label")?.textContent?.trim()||el.id||"campo";
+      if(OPTIONAL.test(label))return;
+      if(!out.includes(label))out.push(label);
+    });
+    return out;
+  }
+  document.addEventListener("click",e=>{
+    if(!e.target.closest("#btnGerarTop,#btnGerarBottom,#btnGerarDocx,#btnGerarDocxTop,#btnSendClicksign"))return;
+    const list=missing();
+    if(list.length){
+      e.stopImmediatePropagation();e.preventDefault();
+      alert("Falta preencher:\n\n• "+list.join("\n• "));
+    }
+  },true);
 })();
