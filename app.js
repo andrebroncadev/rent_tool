@@ -1192,7 +1192,14 @@ initBancoImobHandoff();
   /* Vindo do BancoImob já logado (link com handoff), passa direto:
      a senha já foi colocada lá. Acesso direto pede login. */
   const handoff=new URLSearchParams(location.search).get("handoff");
-  if(handoff){window.__cgAuth={handoffToken:handoff};return}
+  if(handoff){
+    window.__cgAuth={handoffToken:handoff};
+    const renew=()=>fetch("https://bancoimob-bronca.vercel.app/api/contract-handoff?action=refresh",{
+      method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({token:handoff})}).catch(()=>{});
+    setInterval(renew,10*60*1000);
+    return;
+  }
   const overlay=document.createElement("div");
   overlay.id="cgLoginOverlay";
   overlay.style.cssText="position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;background:var(--theme-bg,#f3f4f6)";
