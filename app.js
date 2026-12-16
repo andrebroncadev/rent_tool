@@ -830,7 +830,7 @@ initBancoImobHandoff();
  * assinar no Clicksign e permite adicionar signatários (testemunha,
  * cônjuge etc.) — nenhuma testemunha de início. */
 (function clicksignSigners(){
-  const TYPES=[["lessor","Locador"],["lessee","Locatário"],["broker","Corretor / imobiliária"],["party","Parte"],["witness","Testemunha"],["sign","Apenas assinar"]];
+  const TYPES=[["lessor","Locador"],["lessee","Locatário"],["broker","Corretor / imobiliária"],["witness","Testemunha"]];
   const typeOptions=sel=>TYPES.map(([v,l])=>'<option value="'+v+'"'+(v===sel?" selected":"")+">"+l+"</option>").join("");
   const contactBlock=(prefix,type)=>`
     <div class="signer-contact" data-signer-block="${prefix}">
@@ -961,7 +961,7 @@ initBancoImobHandoff();
     if(!block)return null;
     return {name:name||"",channel:block.dataset.channel||"email",
       contact:($(prefix+"SignContact")?.value||"").trim(),
-      type:$(prefix+"SignType")?.value||"sign"};
+      type:$(prefix+"SignType")?.value||"witness"};
   }
   function allSigners(){
     const ownerName=v("ownerPfName")||v("ownerName");
@@ -1008,10 +1008,12 @@ initBancoImobHandoff();
         <h3 class="subhead" style="margin-top:18px">Prévia do documento</h3>
         <p class="hint">Veja como o contrato vai sair antes de gerar o PDF ou enviar para assinatura.</p>
         <button type="button" class="btn secondary" id="btnFinalPreview">Atualizar prévia</button>
+        <button type="button" class="btn primary" id="btnSendClicksign" style="margin-left:8px">Enviar para assinatura</button>
+        <div id="clicksignResult" style="margin-top:10px"></div>
         <div id="finalPreviewBox" style="margin-top:12px"></div>
       </div>
     </section>`);
-  const TYPES={lessor:"Locador",lessee:"Locatário",broker:"Corretor / imobiliária",party:"Parte",witness:"Testemunha",sign:"Apenas assinar"};
+  const TYPES={lessor:"Locador",lessee:"Locatário",broker:"Corretor / imobiliária",witness:"Testemunha"};
   function render(){
     const box=$("finalSigners");if(!box)return;
     const signers=window.cgClicksignSigners?window.cgClicksignSigners():[];
@@ -1041,4 +1043,36 @@ initBancoImobHandoff();
     }finally{btn.disabled=false;btn.textContent="Atualizar prévia"}
   };
   render();
+})();
+
+
+/* Enviar para assinatura na Clicksign (token fica no backend do BancoImob). */
+(function sendClicksign(){
+  const btn=$("btnSendClicksign");if(!btn)return;
+  btn.onclick=async()=>{
+    const signers=(window.cgClicksignSigners?window.cgClicksignSigners():[]).filter(s=>s.name&&s.contact);
+    const box=$("clicksignResult");
+    if(!signers.length){box.innerHTML='<p class="hint">Preencha nome e e-mail/WhatsApp de pelo menos um signatário.</p>';return}
+    if(!confirm("Enviar o contrato para assinatura na Clicksign?\n\n"+signers.map(s=>"- "+s.name+" ("+(s.channel==="whatsapp"?"WhatsApp":"e-mail")+": "+s.contact+")").join("\n")))return;
+    btn.disabled=true;btn.textContent="Enviando para a Clicksign…";
+    try{
+      const blob=await pdf(true);
+      const contentBase64=await new Promise((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onload=()=>resolve(String(reader.result).split(",")[1]);
+        reader.onerror=reject;reader.readAsDataURL(blob);
+      });
+      const tenant=(v("tenantName")||"contrato").replace(/[^\wÀ-ÿ -]/g,"").trim();
+      const response=await fetch("https://bancoimob-bronca.vercel.app/api/clicksign",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({filename:"Contrato de locação - "+tenant+".pdf",contentBase64,signers})
+      });
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(data.error||"A Clicksign recusou o envio.");
+      box.innerHTML='<p class="hint" style="color:var(--theme-green,#26734d)"><b>Enviado para assinatura ✓</b> Cada signatário recebe o link pelo canal escolhido.</p>'
+        +(data.signers||[]).map(s=>'<p class="hint">'+esc(s.name)+': <a href="'+esc(s.url)+'" target="_blank" rel="noopener noreferrer">link de assinatura ↗</a></p>').join("");
+    }catch(e){
+      box.innerHTML='<p class="hint" style="color:var(--theme-red,#b52332)">Não foi possível enviar: '+esc(e.message||"erro desconhecido")+'</p>';
+    }finally{btn.disabled=false;btn.textContent="Enviar para assinatura"}
+  };
 })();
