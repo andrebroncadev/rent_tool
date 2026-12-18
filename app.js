@@ -1140,7 +1140,7 @@ initBancoImobHandoff();
       btn.disabled=true;btn.textContent="Carregando texto…";
       try{
         const text=window.__cgEditedText||await contractText();
-        box.innerHTML='<p class="hint">Edite o texto aqui mesmo, sem salvar arquivo. <b>**texto entre asteriscos**</b> sai em negrito no PDF; linha em branco separa um parágrafo do outro. O que estiver nesta caixa é o que vai para a prévia e para a Clicksign.</p>'
+        box.innerHTML='<p class="hint">Edite o texto aqui mesmo, sem salvar arquivo. <b>**texto entre asteriscos**</b> sai em negrito no PDF; linha em branco separa um parágrafo do outro. O que estiver nesta caixa é o que vai para a prévia, para o PDF, para o DOCX e para a Clicksign.</p>'
           +'<textarea id="contractTextEditor" rows="22" style="width:100%;font:inherit;line-height:1.55;padding:12px;border:1px solid var(--theme-line);border-radius:12px;background:var(--theme-surface);color:var(--theme-text)"></textarea>'
           +'<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">'
           +'<button type="button" class="btn primary" id="btnSaveEditedText">Usar este texto</button>'
@@ -1149,11 +1149,14 @@ initBancoImobHandoff();
         $("contractTextEditor").value=text;
         $("btnSaveEditedText").onclick=()=>{
           window.__cgEditedText=$("contractTextEditor").value;
-          $("editedTextStatus").textContent="Texto editado guardado ✓ A prévia e o envio para assinatura usam esta versão.";
+          window.__cgEditedSnapshot=formSnapshot();
+          updateStaleBadge();
+          $("editedTextStatus").textContent="Texto editado guardado ✓ Prévia, PDF, DOCX e envio para assinatura usam esta versão.";
           $("btnFinalPreview")?.click();
         };
         $("btnResetEditedText").onclick=()=>{
-          window.__cgEditedText=null;box.innerHTML="";
+          window.__cgEditedText=null;window.__cgEditedSnapshot=null;box.innerHTML="";
+          updateStaleBadge();
           $("btnFinalPreview")?.click();
         };
       }finally{btn.disabled=false;btn.textContent="Editar texto do contrato"}
@@ -1172,6 +1175,81 @@ initBancoImobHandoff();
       }finally{btn.disabled=false;btn.textContent="Atualizar prévia"}
     };
   }
+  /* Texto editado x formulário: se o formulário mudar depois de salvar a
+     edição, avisa que o texto guardado pode estar desatualizado. */
+  function formSnapshot(){
+    const parts=[];
+    document.querySelectorAll("#contratoForm input,#contratoForm select,#contratoForm textarea").forEach(el=>{
+      if(el.id==="contractTextEditor")return;
+      parts.push((el.id||el.name||"")+"="+(el.type==="checkbox"||el.type==="radio"?el.checked:el.value));
+    });
+    return parts.join("|");
+  }
+  function editedStale(){
+    return !!(window.__cgEditedText&&window.__cgEditedSnapshot!=null&&formSnapshot()!==window.__cgEditedSnapshot);
+  }
+  function updateStaleBadge(){
+    let badge=$("editedStaleBadge");
+    if(!editedStale()){if(badge)badge.remove();return}
+    if(!badge&&$("btnEditText")){
+      badge=document.createElement("p");
+      badge.id="editedStaleBadge";badge.className="hint";
+      badge.style.cssText="color:#b45309;font-weight:600";
+      $("btnEditText").insertAdjacentElement("afterend",badge);
+    }
+    if(badge)badge.textContent="⚠️ O formulário mudou depois da edição do texto — o texto guardado pode estar desatualizado. Abra “Editar texto do contrato” para conferir, ou volte ao texto do formulário.";
+  }
+  document.addEventListener("input",updateStaleBadge,true);
+  document.addEventListener("change",updateStaleBadge,true);
+  /* Antes de gerar/enviar com texto desatualizado, confirma. */
+  document.addEventListener("click",e=>{
+    if(!e.target.closest("#btnGerarTop,#btnGerarBottom,#btnGerarDocx,#btnGerarDocxTop,#btnFinalPreview,#btnSendClicksign"))return;
+    if(editedStale()&&!confirm("O formulário mudou depois que você editou o texto do contrato.\n\nO documento vai sair com o texto editado guardado, sem as mudanças novas do formulário.\n\nContinuar mesmo assim?")){
+      e.stopImmediatePropagation();e.preventDefault();
+    }
+  },true);
+  /* Gerar PDF e Salvar como DOCX também usam o texto editado. */
+  function downloadBlob(blob,name){
+    const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+  }
+  function editedFileName(ext){
+    return "Contrato_Temporada_"+(v("tenantName").replace(/\s+/g,"_")||"EBIMOB")+"."+ext;
+  }
+  async function docxFromText(text){
+    if(!window.docx)return alert("O motor de DOCX não foi carregado. Permita o script externo usado pelo gerador.");
+    const D=window.docx;
+    const children=text.split(/\n\n+/).map(p=>p.trim()).filter(Boolean).map((para,i)=>{
+      if(i===0&&para.length<80)return new D.Paragraph({alignment:D.AlignmentType.CENTER,spacing:{after:180},
+        children:[new D.TextRun({text:para.replace(/\*\*/g,""),bold:true,font:"Arial",size:28})]});
+      const runs=para.split(/\*\*/).map((chunk,ci)=>new D.TextRun({text:chunk.replace(/\n/g," "),bold:ci%2===1,font:"Arial",size:21}));
+      return new D.Paragraph({children:runs,spacing:{after:120,line:276}});
+    });
+    let headerChildren=[new D.Paragraph({alignment:D.AlignmentType.CENTER,children:[new D.TextRun({text:"Erica Bronca",bold:true,font:"Arial",size:16})]}),new D.Paragraph({alignment:D.AlignmentType.CENTER,spacing:{after:60},children:[new D.TextRun({text:"CRECI: 199.167-F",bold:true,font:"Arial",size:16})]})];
+    try{const img=await fetch("8cfe7577-9f1e-4c6e-b5e7-e9bb65569ef7.png").then(r=>r.arrayBuffer());headerChildren.unshift(new D.Paragraph({alignment:D.AlignmentType.CENTER,children:[new D.ImageRun({data:img,type:"png",transformation:{width:74,height:57}})]}))}catch(e){}
+    const footerChildren=[
+      new D.Paragraph({alignment:D.AlignmentType.CENTER,spacing:{after:0},children:[new D.TextRun({text:"E. Bronca Corretora de Imóveis",font:"Arial",size:16})]}),
+      new D.Paragraph({alignment:D.AlignmentType.CENTER,spacing:{after:0},children:[new D.TextRun({text:"CRECI: 199.167-F",font:"Arial",size:16})]}),
+      new D.Paragraph({alignment:D.AlignmentType.CENTER,spacing:{after:0},children:[new D.TextRun({text:"Estrada Mario de Moraes 1033, casa 1, Juquehy, São Sebastião/SP",font:"Arial",size:14})]}),
+      new D.Paragraph({alignment:D.AlignmentType.CENTER,spacing:{after:0},children:[new D.TextRun({text:"(12) 98123-5534",font:"Arial",size:16})]})
+    ];
+    const doc=new D.Document({creator:"EBIMOB",sections:[{headers:{default:new D.Header({children:headerChildren})},footers:{default:new D.Footer({children:footerChildren})},properties:{page:{margin:{top:1200,right:1134,bottom:1200,left:1134}}},children}]});
+    downloadBlob(await D.Packer.toBlob(doc),editedFileName("docx"));
+  }
+  ["btnGerarTop","btnGerarBottom"].forEach(id=>{
+    const b=$(id);if(!b)return;const orig=b.onclick;
+    b.onclick=()=>{
+      if(!window.__cgEditedText)return orig&&orig();
+      saveOwnerAndRun(async()=>downloadBlob(await pdfFromText(window.__cgEditedText),editedFileName("pdf")));
+    };
+  });
+  ["btnGerarDocx","btnGerarDocxTop"].forEach(id=>{
+    const b=$(id);if(!b)return;const orig=b.onclick;
+    b.onclick=()=>{
+      if(!window.__cgEditedText)return orig&&orig();
+      saveOwnerAndRun(()=>docxFromText(window.__cgEditedText));
+    };
+  });
 })();
 
 
