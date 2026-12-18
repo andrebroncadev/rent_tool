@@ -1114,7 +1114,7 @@ initBancoImobHandoff();
       const tenant=(v("tenantName")||"contrato").replace(/[^\wÀ-ÿ -]/g,"").trim();
       const response=await fetch("https://bancoimob-bronca.vercel.app/api/clicksign",{
         method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({filename:"Contrato de locação - "+tenant+".pdf",contentBase64,signers,authEmail:window.__cgAuth?.email||'',authPassword:window.__cgAuth?.password||'',handoffToken:window.__cgAuth?.handoffToken||''})
+        body:JSON.stringify({filename:"Contrato de locação - "+tenant+".pdf",contentBase64,signers,authEmail:window.__cgAuth?.email||'',authPassword:window.__cgAuth?.password||'',authAccessToken:window.__cgAuth?.accessToken||'',handoffToken:window.__cgAuth?.handoffToken||''})
       });
       const data=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(data.error||"A Clicksign recusou o envio.");
@@ -1325,6 +1325,38 @@ initBancoImobHandoff();
 })();
 
 /* ===== Página privada: login do BancoImob para abrir o contrato ===== */
+/* Login social — flags SEPARADAS (2026-12-18):
+ * - GOOGLE_LOGIN_ATIVO: fluxo OAuth via Supabase pronto abaixo, mas
+ *   DESLIGADO até o provider Google ser ligado no Supabase
+ *   (Authentication > Providers > Google) e a URL de retorno
+ *   https://contrato-generator-bronca.vercel.app/locacao-temporada.html
+ *   ser liberada lá. Ligar = trocar esta constante para true e
+ *   publicar. Só isso.
+ * - APPLE_LOGIN_ATIVO: Apple segue só visual, com aviso honesto
+ *   (exigiria conta Apple Developer paga, fora do sempre-gratuito). */
+const GOOGLE_LOGIN_ATIVO=false;
+const APPLE_LOGIN_ATIVO=false;
+const CG_SUPABASE_URL="https://ctfmuvtvjvlzjiapyrdh.supabase.co";
+const CG_SUPABASE_KEY="sb_publishable_EpiB8s1RrbMW9_75MkF01w_7AdDhMhT";
+/* TRAVA DE ACESSO (decisão do Andre, 2026-12-18): entram só os 3
+ * e-mails da equipe ou corretor criado pelo admin (papel
+ * app_metadata.bancoimob_role e/ou linha ativa em
+ * mare_broker_profiles). Google de fora da equipe é barrado
+ * pós-login, antes de abrir qualquer contrato. */
+const CG_TEAM_EMAILS=["andrebronca@gmail.com","andrebronca60@gmail.com","ericabronca@gmail.com"];
+async function cgVerifyAccess(user,accessToken){
+  if(!user?.id)return false;
+  if(CG_TEAM_EMAILS.includes(String(user.email||"").trim().toLowerCase()))return true;
+  const hasRole=Boolean(user.app_metadata?.bancoimob_role);
+  try{
+    const r=await fetch(CG_SUPABASE_URL+"/rest/v1/mare_broker_profiles?user_id=eq."+encodeURIComponent(user.id)+"&select=user_id,is_active&limit=1",
+      {headers:{apikey:CG_SUPABASE_KEY,Authorization:"Bearer "+accessToken}});
+    if(!r.ok)return hasRole;
+    const rows=await r.json().catch(()=>null);
+    if(Array.isArray(rows)&&rows[0])return rows[0].is_active!==false;
+    return hasRole;
+  }catch(e){return hasRole}
+}
 (function privatePage(){
   /* Vindo do BancoImob já logado (link com handoff), passa direto:
      a senha já foi colocada lá. Acesso direto pede login. */
@@ -1337,13 +1369,41 @@ initBancoImobHandoff();
     setInterval(renew,10*60*1000);
     return;
   }
+  /* Volta do OAuth do Google: sessão vem no hash. Valida no Supabase
+     e aplica a trava antes de liberar a página; token sai da URL. */
+  const hashParams=new URLSearchParams(location.hash.replace(/^#/,""));
+  const oauthToken=hashParams.get("access_token");
+  if(oauthToken&&GOOGLE_LOGIN_ATIVO){
+    history.replaceState(null,"",location.pathname+location.search);
+    const blocker=document.createElement("div");
+    blocker.className="bronca-login";
+    blocker.style.cssText="position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center";
+    blocker.innerHTML='<div class="bronca-card"><p class="bronca-sub" style="margin:0">Conferindo seu acesso…</p></div>';
+    document.body.appendChild(blocker);document.body.style.overflow="hidden";
+    (async()=>{
+      try{
+        const r=await fetch(CG_SUPABASE_URL+"/auth/v1/user",
+          {headers:{apikey:CG_SUPABASE_KEY,Authorization:"Bearer "+oauthToken}});
+        if(!r.ok)throw new Error("sessão inválida");
+        const user=await r.json();
+        if(!await cgVerifyAccess(user,oauthToken)){
+          sessionStorage.setItem("cgLoginFeedback","Esta conta não tem acesso ao Contract Generator. O acesso é só para a equipe e corretores cadastrados pelo administrador.");
+          location.reload();return;
+        }
+        window.__cgAuth={email:user.email||"",accessToken:oauthToken};
+        blocker.remove();document.body.style.overflow="";
+        window.cgLoadOwnerNames?.({accessToken:oauthToken});
+      }catch(e){location.reload()}
+    })();
+    return;
+  }
   const overlay=document.createElement("div");
   overlay.id="cgLoginOverlay";
   overlay.className="bronca-login";
   overlay.style.cssText="position:fixed;inset:0;z-index:9999;overflow:auto";
-  /* Login social ainda não ativado (providers desligados no Supabase,
-     conferido em 18/12/2026). O CG entra pelo login do BancoImob; quando
-     Google/Apple forem habilitados lá, ligar aqui pelo mesmo caminho. */
+  /* Login social: Google pronto atrás de GOOGLE_LOGIN_ATIVO (provider
+     ainda desligado no Supabase); Apple só visual. E-mail segue pelo
+     login do BancoImob (api/cg-login, com a mesma trava). */
   const LEGAL={privacidade:`<h2>Política de privacidade</h2><p>O Contract Generator é um sistema interno de trabalho do corretor André Bronca, usado só pela equipe autorizada. Esta página explica, de forma simples, como os dados são tratados, seguindo a LGPD.</p>
 <h3>Quais dados ficam aqui</h3><p>Dados de proprietários e locatários necessários para gerar o contrato (nome, documentos, endereço e dados bancários quando informados), dados do imóvel e do período da locação.</p>
 <h3>Para que servem</h3><p>Só para o trabalho de corretagem e locação por temporada: atender clientes e proprietários, organizar imóveis, datas, valores e contratos. Nada é vendido nem usado para publicidade de terceiros.</p>
@@ -1377,9 +1437,29 @@ initBancoImobHandoff();
   </div>`;
   overlay.querySelectorAll("[data-oauth]").forEach(b=>b.onclick=()=>{
     const err=document.getElementById("cgLoginError");
-    err.textContent="Login com "+b.dataset.oauth+" ainda não ativado — usa e-mail por enquanto.";
-    err.className="bronca-feedback";
+    if(b.dataset.oauth==="Apple"){
+      err.textContent="Login com Apple ainda não está disponível — usa e-mail por enquanto.";
+      err.className="bronca-feedback";return;
+    }
+    if(!GOOGLE_LOGIN_ATIVO){
+      err.textContent="Login com Google ainda não ativado — usa e-mail por enquanto.";
+      err.className="bronca-feedback";return;
+    }
+    /* OAuth via Supabase: volta pra esta página com a sessão no hash,
+       validada e travada no retorno (cgVerifyAccess).
+       prompt=select_account deixa escolher a conta Google. */
+    err.textContent="Abrindo o Google…";err.className="bronca-feedback";
+    const redirectTo=location.origin+location.pathname;
+    location.href=CG_SUPABASE_URL+"/auth/v1/authorize?provider=google"
+      +"&redirect_to="+encodeURIComponent(redirectTo)
+      +"&query_params="+encodeURIComponent(JSON.stringify({prompt:"select_account"}));
   });
+  try{
+    const fb=sessionStorage.getItem("cgLoginFeedback");
+    if(fb){sessionStorage.removeItem("cgLoginFeedback");
+      const err=document.getElementById("cgLoginError");
+      err.textContent=fb;err.className="bronca-feedback error";}
+  }catch(e){}
   overlay.querySelector("#cgEmailToggle").onclick=e=>{
     const w=overlay.querySelector("#cgEmailWrap"),open=w.classList.toggle("open");
     e.currentTarget.setAttribute("aria-expanded",String(open));
