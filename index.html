@@ -46,7 +46,8 @@ a.contract:hover,a.contract:focus-visible{transform:translateY(-2px);border-colo
 footer{margin-top:28px;color:var(--muted);font-size:.8rem}
 @media(max-width:520px){body{padding:22px 16px}.contract{padding:15px;gap:12px}.icon{flex-basis:40px;width:40px;height:40px}.tooltip{left:auto;right:0;transform:translateY(5px)}.soon-wrap:hover .tooltip,.soon-wrap:focus-within .tooltip{transform:translateY(0)}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
-</style></head><body><main>
+</style><style>::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}::view-transition-old(root){z-index:1}::view-transition-new(root){z-index:2}</style>
+</head><body><main>
 <div class="brand"><div class="brand-mark" aria-hidden="true">EB</div><div class="brand-name">EBIMOB · Ferramentas internas</div></div>
 <div class="eyebrow">Contrato Generator</div><h1>Qual contrato vamos gerar?</h1>
 <p class="intro">Escolha um modelo para começar. Os outros documentos serão liberados conforme seus modelos forem adicionados.</p>
@@ -115,7 +116,29 @@ footer{margin-top:28px;color:var(--muted);font-size:.8rem}
  const siteTitle=(document.title||'Aplicativo').split(/[—|]/)[0].trim()||'Aplicativo';document.getElementById('usdSiteTitle').textContent=siteTitle;
  let deferredPrompt=null;
  function theme(){let t='light';try{t=localStorage.getItem(key)||root.dataset.theme||'light'}catch(e){t=root.dataset.theme||'light'}root.dataset.theme=t;switcher.checked=t==='dark';const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=t==='dark'?'#222326':'#f6f5f1';}
- function setTheme(t){root.dataset.theme=t;switcher.checked=t==='dark';try{localStorage.setItem(key,t)}catch(e){}const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=t==='dark'?'#222326':'#f6f5f1'}
+
+ /* Revelação circular do tema: escuridão/claridade nasce do controle */
+ let __themeAnim=null,__themeTransition=null;
+ function revealTheme(next,origin,commit){
+  const reduced=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const rect=origin&&origin.getBoundingClientRect?origin.getBoundingClientRect():null;
+  if(reduced||!rect||!rect.width){commit();return}
+  const x=rect.left+rect.width/2,y=rect.top+rect.height/2;
+  const radius=Math.hypot(Math.max(x,innerWidth-x),Math.max(y,innerHeight-y));
+  if(__themeTransition&&__themeTransition.skipTransition)try{__themeTransition.skipTransition()}catch(e){}
+  if(__themeAnim)try{__themeAnim.cancel()}catch(e){}
+  if(document.startViewTransition){
+   const transition=document.startViewTransition(commit);__themeTransition=transition;
+   transition.ready.then(()=>{__themeAnim=document.documentElement.animate({clipPath:['circle(0px at '+x+'px '+y+'px)','circle('+radius+'px at '+x+'px '+y+'px)']},{duration:620,easing:'cubic-bezier(.22,1,.36,1)',pseudoElement:'::view-transition-new(root)'})}).catch(()=>{});
+   return;
+  }
+  const veil=document.createElement('div');veil.style.cssText='position:fixed;inset:0;z-index:10030;pointer-events:none;background:'+(next==='dark'?'#222326':'#f6f5f1');
+  document.body.append(veil);
+  __themeAnim=veil.animate({clipPath:['circle(0px at '+x+'px '+y+'px)','circle('+radius+'px at '+x+'px '+y+'px)']},{duration:520,easing:'cubic-bezier(.22,1,.36,1)',fill:'forwards'});
+  __themeAnim.onfinish=()=>{commit();const fade=veil.animate({opacity:[1,0]},{duration:180,easing:'ease-out',fill:'forwards'});fade.onfinish=()=>veil.remove()};
+  __themeAnim.oncancel=()=>{veil.remove();commit()};
+ }
+ function setTheme(t,origin){const commit=()=>{root.dataset.theme=t;switcher.checked=t==='dark';try{localStorage.setItem(key,t)}catch(e){}const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=t==='dark'?'#222326':'#f6f5f1'};revealTheme(t,origin||switcher,commit)}
  function openMenu(v){drawer.classList.toggle('open',v);backdrop.classList.toggle('open',v);drawer.setAttribute('aria-hidden',String(!v));backdrop.setAttribute('aria-hidden',String(!v));document.body.style.overflow=v?'hidden':''}
  function openSettings(){openMenu(false);settings.hidden=false;status.textContent='';theme();document.body.style.overflow='hidden'}
  function closeSettings(){settings.hidden=true;document.body.style.overflow=''}
@@ -124,7 +147,7 @@ footer{margin-top:28px;color:var(--muted);font-size:.8rem}
  document.addEventListener('click',e=>{const brand=e.target.closest('.settings-brand-trigger');if(brand){e.preventDefault();openMenu(true)}});
  document.addEventListener('keydown',e=>{const brand=e.target.closest?.('.settings-brand-trigger');if(brand&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openMenu(true)}if(e.key==='Escape'){openMenu(false);if(!settings.hidden)closeSettings()}});
  document.getElementById('usdClose').addEventListener('click',()=>openMenu(false));backdrop.addEventListener('click',()=>openMenu(false));document.getElementById('usdOpenSettings').addEventListener('click',openSettings);document.getElementById('uspBack').addEventListener('click',closeSettings);
- switcher.addEventListener('change',()=>setTheme(switcher.checked?'dark':'light'));
+ switcher.addEventListener('change',()=>setTheme(switcher.checked?'dark':'light',switcher.closest('label')||switcher));
  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredPrompt=e});
  document.getElementById('uspInstall').addEventListener('click',async()=>{if(deferredPrompt){deferredPrompt.prompt();const c=await deferredPrompt.userChoice;status.textContent=c.outcome==='accepted'?'Instalação iniciada.':'Instalação cancelada.';deferredPrompt=null;return}if(window.matchMedia('(display-mode: standalone)').matches){status.textContent='Este aplicativo já está instalado neste aparelho.';return}status.textContent='No Chrome, abra o menu ⋮ e escolha “Instalar app” ou “Adicionar à tela inicial”.'});
  document.getElementById('uspUpdate').addEventListener('click',async()=>{status.textContent='Verificando atualizações…';try{if('serviceWorker'in navigator){const reg=await navigator.serviceWorker.getRegistration();if(reg){await reg.update();if(reg.waiting){reg.waiting.postMessage({type:'SKIP_WAITING'});status.textContent='Atualização encontrada. Recarregando…';setTimeout(()=>location.reload(),600);return}}}status.textContent='Verificação concluída. Recarregue a página se uma nova versão foi publicada.'}catch(e){status.textContent='Não foi possível verificar agora. Confira a conexão e tente novamente.'}});
