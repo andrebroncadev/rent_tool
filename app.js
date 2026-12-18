@@ -28,7 +28,7 @@ function v(i){const e=$(i);return e?(e.value||"").trim():""}
 function moneyNumber(value){const raw=String(value??"").trim().replace(/[^0-9,.-]/g,"");if(!raw)return 0;const normalized=raw.includes(",")?raw.replace(/\./g,"").replace(",","."):raw;const n=Number(normalized);return Number.isFinite(n)?n:0}
 function moneyValue(id){return moneyNumber($(id)?.value)}
 function formatMoneyField(input){const n=moneyNumber(input.value);input.value=input.value.trim()?fmt.format(n):""}
-function prepareMoneyField(input){input.addEventListener("focus",()=>{if(input.value.trim())input.value=moneyNumber(input.value).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2})});input.addEventListener("blur",()=>formatMoneyField(input))}
+function prepareMoneyField(input){input.addEventListener("focus",()=>{if(input.value.trim())input.value=moneyNumber(input.value).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2});setTimeout(()=>{try{input.select()}catch(e){}},30)});input.addEventListener("blur",()=>formatMoneyField(input))}
 function cpfMask(s){let x=d(s).slice(0,11);return x.length>9?x.slice(0,3)+"."+x.slice(3,6)+"."+x.slice(6,9)+"-"+x.slice(9):x.length>6?x.slice(0,3)+"."+x.slice(3,6)+"."+x.slice(6):x.length>3?x.slice(0,3)+"."+x.slice(3):x}
 function cpfOk(s){let x=d(s);if(x.length!==11||/^([0-9])\1{10}$/.test(x))return false;let z=0;for(let i=0;i<9;i++)z+=+x[i]*(10-i);let a=z*10%11;a=a===10?0:a;if(a!==+x[9])return false;z=0;for(let i=0;i<10;i++)z+=+x[i]*(11-i);a=z*10%11;a=a===10?0:a;return a===+x[10]}
 
@@ -45,7 +45,7 @@ function cep(prefix,id){
     const x=d($(id).value); if(x.length!==8)return;
     fetch("https://viacep.com.br/ws/"+x+"/json/").then(r=>r.json()).then(o=>{
       if(o.erro)return;
-      [prefix+"Street",prefix+"Bairro",prefix+"City",prefix+"Uf"].forEach((k,j)=>$(k).value=[o.logradouro,o.bairro,o.localidade,o.uf][j]||"");
+      [prefix+"Street",prefix+"Bairro",prefix+"City",prefix+"Uf"].forEach((k,j)=>{const el=$(k);if(el&&!el.value.trim()&&[o.logradouro,o.bairro,o.localidade,o.uf][j]){el.value=[o.logradouro,o.bairro,o.localidade,o.uf][j];el.dispatchEvent(new Event("input",{bubbles:true}))}});
     }).catch(()=>{});
   };
 }
@@ -85,7 +85,16 @@ $("btnAddInstallment").onclick=()=>{
   const x=document.createElement("div");
   x.className="installment";
   x.innerHTML='<div class="installment-title"><b>PARCELA '+seq+'</b><span class="installment-balance">Falta depois desta: R$ 0,00</span><button type="button" class="remove">Remover</button></div><div class="grid"><div class="field c4"><label>Data do pagamento</label><input class="pdate" type="date"></div><div class="field c4"><label>Valor desta parcela (R$)</label><input class="pvalue" type="text" inputmode="decimal" autocomplete="off" placeholder="R$ 0,00"></div><div class="field c4"><label>Pagar para</label><select class="ptarget"><option value="owner">Conta do locador</option><option value="broker">Conta da imobiliária</option></select></div></div>';
-  x.querySelector(".remove").onclick=()=>{x.remove();renum();updateInstallmentBalances()};
+  x.querySelector(".remove").onclick=()=>{
+    const parent=x.parentNode,next=x.nextSibling;
+    x.remove();renum();updateInstallmentBalances();
+    document.querySelector("#contratoForm")?.dispatchEvent(new Event("input",{bubbles:true}));
+    if(window.cgShowUndo)window.cgShowUndo("Parcela removida",()=>{
+      if(next&&next.parentNode===parent)parent.insertBefore(x,next);else parent.appendChild(x);
+      renum();updateInstallmentBalances();
+      document.querySelector("#contratoForm")?.dispatchEvent(new Event("input",{bubbles:true}));
+    });
+  };
   x.querySelector(".pvalue").oninput=updateInstallmentBalances;
   x.querySelector(".pvalue").onfocus=()=>{const el=x.querySelector(".pvalue");if(el.value.trim())el.value=moneyNumber(el.value).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2})};
   x.querySelector(".pvalue").onblur=()=>{const el=x.querySelector(".pvalue");if(el.value.trim())el.value=fmt.format(moneyNumber(el.value));updateInstallmentBalances()};
@@ -93,7 +102,7 @@ $("btnAddInstallment").onclick=()=>{
 };
 function renum(){
   const xs=document.querySelectorAll(".installment");
-  xs.forEach((x,i)=>x.querySelector("b").textContent="PARCELA "+(i+1));
+  xs.forEach((x,i)=>{x.querySelector("b").textContent="PARCELA "+(i+1);x.querySelector(".remove")?.setAttribute("aria-label","Remover parcela "+(i+1))});
 }
 
 function updateInstallmentBalances(){
@@ -496,13 +505,20 @@ async function saveContractData(owner,linkOwnerKey,opts){
   if(data.warnings&&data.warnings.length)alert(data.warnings.join(" ")+" O contrato será gerado mesmo assim.");
 }
 async function saveOwnerAndRun(run,opts){
-  if(!handoffToken){run();return;}
+  if(window.__cgGenerating)return;
+  window.__cgGenerating=true;
+  document.dispatchEvent(new CustomEvent("cg-generate-start"));
+  try{await saveOwnerAndRunInner(run,opts)}
+  finally{window.__cgGenerating=false;document.dispatchEvent(new CustomEvent("cg-generate-end"))}
+}
+async function saveOwnerAndRunInner(run,opts){
+  if(!handoffToken){await run();return;}
   const reserva=opts&&opts.preview?null:collectReserva();
   const owner=collectOwner();
   if(!owner.name){
     try{await saveContractData(owner,"",{reserva});}
     catch(e){alert((e.message||"Não foi possível salvar os dados do contrato no BancoImob.")+" O contrato será gerado mesmo assim.");}
-    run();return;
+    await run();return;
   }
   let owners=[];
   try{
@@ -517,11 +533,11 @@ async function saveOwnerAndRun(run,opts){
       try{await saveContractData({},"",{saveData:false,reserva});}
       catch(e){alert((e.message||"Não foi possível bloquear as datas no BancoImob.")+" O contrato será gerado mesmo assim.");}
     }
-    run();return;
+    await run();return;
   }
   try{await saveContractData(owner,choice.mode==="link"?choice.ownerKey:"",{reserva});}
   catch(e){alert((e.message||"Não foi possível salvar os dados do contrato no BancoImob.")+" O contrato será gerado mesmo assim.");}
-  run();
+  await run();
 }
 
 async function initBancoImobHandoff(){
@@ -666,15 +682,30 @@ initBancoImobHandoff();
     owners=[...byName.values()].sort((a,b)=>a.name.localeCompare(b.name,"pt-BR"));
     cacheOwners();renderCards();
   }
+  const foldName=name=>[...String(name)].map(ch=>ch.normalize("NFD").replace(/[\u0300-\u036f]/g,"").charAt(0)||ch).join("").toLowerCase();
+  function highlightName(name,q){
+    if(!q)return esc(name);
+    const idx=foldName(name).indexOf(q);
+    if(idx<0)return esc(name);
+    return esc(name.slice(0,idx))+'<mark class="cg-mark">'+esc(name.slice(idx,idx+q.length))+"</mark>"+esc(name.slice(idx+q.length));
+  }
   function renderCards(){
     const box=$("ownerCards");if(!box)return;
-    const q=String($("ownerSearch")?.value||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
-    const visible=owners.filter(o=>!q||o.name.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().includes(q));
+    const rawQ=String($("ownerSearch")?.value||"").trim();
+    const q=foldName(rawQ);
+    const visible=owners.filter(o=>!q||foldName(o.name).includes(q));
+    box.setAttribute("aria-busy","false");
     box.innerHTML=
       '<button type="button" class="owner-card blank" id="ownerCardBlank"><span class="owner-avatar">+</span><b>Criar em branco</b><small>contrato vazio</small></button>'+
-      visible.map((o,i)=>'<button type="button" class="owner-card'+(selectedOwner===o.name?" selected":"")+'" data-owner-card="'+esc(o.name)+'"><span class="owner-avatar">'+avatarSvg+'</span><b>'+esc(o.name)+'</b><small>'+(o.details&&(o.details.cpf||o.details.cnpj)?"dados salvos":"só o nome")+'</small></button>').join("")+
-      (owners.length?"":'<p class="hint">Nenhum proprietário guardado neste navegador ainda. Abra um contrato pelo BancoImob uma vez e os cartões aparecem aqui.</p>');
+      visible.map((o,i)=>'<button type="button" class="owner-card'+(selectedOwner===o.name?" selected":"")+'" data-owner-card="'+esc(o.name)+'" aria-label="Abrir contrato de '+esc(o.name)+'"><span class="owner-avatar">'+avatarSvg+'</span><b>'+highlightName(o.name,q)+'</b><small>'+(o.details&&(o.details.cpf||o.details.cnpj)?"dados salvos":"só o nome")+'</small></button>').join("")+
+      (q&&!visible.length
+        ?'<div class="owner-empty" role="status"><b>Nenhum proprietário com “'+esc(rawQ)+'”</b><span>Confira a grafia, limpe a busca para ver todos ou crie em branco.</span><button type="button" class="btn secondary" id="ownerSearchClearEmpty">Limpar busca</button></div>'
+        :owners.length?"":'<p class="hint">Nenhum proprietário guardado neste navegador ainda. Abra um contrato pelo BancoImob uma vez e os cartões aparecem aqui.</p>');
     $("ownerCardBlank").onclick=blankContract;
+    const clearEmpty=$("ownerSearchClearEmpty");
+    if(clearEmpty)clearEmpty.onclick=()=>{
+      const input=$("ownerSearch");if(input){input.value="";input.dispatchEvent(new Event("input",{bubbles:true}));input.focus()}
+    };
     box.querySelectorAll("[data-owner-card]").forEach(b=>b.onclick=()=>{
       const owner=owners.find(o=>o.name===b.dataset.ownerCard);
       if(owner)applyOwner(owner);
@@ -706,7 +737,7 @@ initBancoImobHandoff();
     document.querySelectorAll("#contratoForm input,#contratoForm select,#contratoForm textarea").forEach(el=>{
       if(el.type==="checkbox"||el.type==="radio")el.checked=false;else el.value="";
     });
-    document.querySelectorAll(".installment").forEach(x=>x.remove());seq=0;
+    document.querySelectorAll(".installment").forEach(x=>x.remove());seq=0;window.cgHideUndo?.();
     document.querySelector('[data-owner-type="pf"]')?.click();
     selectedOwner="";
     try{localStorage.removeItem(DRAFT_KEY)}catch(e){}
@@ -842,10 +873,10 @@ initBancoImobHandoff();
         <button class="pill" type="button" data-channel="whatsapp">WhatsApp</button>
       </div>
       <div class="grid">
-        <div class="field c6"><label>Assinatura no Clicksign — <span data-channel-label>e-mail</span></label>
-          <input id="${prefix}SignContact" type="email" placeholder="nome@email.com" autocomplete="email">
+        <div class="field c6"><label for="${prefix}SignContact">Assinatura no Clicksign — <span data-channel-label>e-mail</span></label>
+          <input id="${prefix}SignContact" type="email" placeholder="nome@email.com" autocomplete="email" inputmode="email">
           <div class="status" data-contact-status></div></div>
-        <div class="field c4"><label>Tipo de assinatura</label>
+        <div class="field c4"><label for="${prefix}SignType">Tipo de assinatura</label>
           <select id="${prefix}SignType">${typeOptions(type)}</select></div>
       </div>
     </div>`;
@@ -874,6 +905,8 @@ initBancoImobHandoff();
       input.type=channel==="email"?"email":"tel";
       input.placeholder=channel==="email"?"nome@email.com":"(12) 98888-8888";
       input.autocomplete=channel==="email"?"email":"tel";
+      input.inputMode=channel==="email"?"email":"tel";
+      input.enterKeyHint="next";
       validate();
     };
     const validate=()=>{
@@ -913,9 +946,9 @@ initBancoImobHandoff();
   function extraHtml(s,i){
     return `<div class="signer-extra" data-extra="${i}" style="border:1px solid var(--theme-line);border-radius:12px;padding:12px;margin-top:12px">
       <div class="grid">
-        <div class="field c6"><label>Nome do signatário</label><input data-extra-name value="${esc(s.name||"")}" placeholder="Nome completo"></div>
-        <div class="field c3"><label>RG</label><input data-extra-rg value="${esc(s.rg||"")}"></div>
-        <div class="field c3"><label>CPF</label><input data-extra-cpf class="cpf" maxlength="14" value="${esc(s.cpf||"")}"></div>
+        <div class="field c6"><label for="extra${i}Name">Nome do signatário</label><input id="extra${i}Name" data-extra-name value="${esc(s.name||"")}" placeholder="Nome completo" autocomplete="name"></div>
+        <div class="field c3"><label for="extra${i}Rg">RG</label><input id="extra${i}Rg" data-extra-rg value="${esc(s.rg||"")}"></div>
+        <div class="field c3"><label for="extra${i}Cpf">CPF</label><input id="extra${i}Cpf" data-extra-cpf class="cpf" maxlength="14" inputmode="numeric" value="${esc(s.cpf||"")}"></div>
       </div>
       <div class="signer-contact" data-signer-block="extra${i}" data-channel="${s.channel||"email"}">
         <div class="toggle-row no-print" role="group" aria-label="Canal de assinatura">
@@ -923,14 +956,14 @@ initBancoImobHandoff();
           <button class="pill" type="button" data-channel="whatsapp">WhatsApp</button>
         </div>
         <div class="grid">
-          <div class="field c6"><label>Assinatura no Clicksign — <span data-channel-label>e-mail</span></label>
+          <div class="field c6"><label for="extra${i}SignContact">Assinatura no Clicksign — <span data-channel-label>e-mail</span></label>
             <input id="extra${i}SignContact" value="${esc(s.contact||"")}">
             <div class="status" data-contact-status></div></div>
-          <div class="field c4"><label>Tipo de assinatura</label>
+          <div class="field c4"><label for="extra${i}SignType">Tipo de assinatura</label>
             <select id="extra${i}SignType">${typeOptions(s.type||"witness")}</select></div>
         </div>
       </div>
-      <button type="button" class="btn secondary no-print" data-extra-remove style="margin-top:8px">Remover signatário</button>
+      <button type="button" class="btn secondary no-print" data-extra-remove aria-label="Remover signatário ${esc(s.name||"")}" style="margin-top:8px">Remover signatário</button>
     </div>`;
   }
   function collectExtras(){
@@ -956,7 +989,20 @@ initBancoImobHandoff();
     box.querySelectorAll("[data-extra]").forEach(el=>{
       el.addEventListener("input",()=>{collectExtras();renderSummary()});
       el.querySelector("select").addEventListener("change",()=>{collectExtras();renderSummary()});
-      el.querySelector("[data-extra-remove]").onclick=()=>{collectExtras();extras.splice(Number(el.dataset.extra),1);try{localStorage.setItem("cgExtraSignersV1",JSON.stringify(extras))}catch(e){}renderExtras();collectExtras();renderSummary()};
+      el.querySelector("[data-extra-remove]").onclick=()=>{
+        collectExtras();
+        const removedIndex=Number(el.dataset.extra);
+        const removed={...(extras[removedIndex]||{})};
+        const removedName=removed.name||"";
+        extras.splice(removedIndex,1);
+        try{localStorage.setItem("cgExtraSignersV1",JSON.stringify(extras))}catch(e){}
+        renderExtras();collectExtras();renderSummary();
+        if(window.cgShowUndo)window.cgShowUndo("Signatário removido"+(removedName?": "+removedName:""),()=>{
+          collectExtras();
+          extras.splice(Math.min(removedIndex,extras.length),0,removed);
+          renderExtras();collectExtras();renderSummary();
+        });
+      };
     });
   }
   function partySigner(prefix,name){
@@ -1462,33 +1508,7 @@ initBancoImobHandoff();
   scanPills();
   new MutationObserver(scanPills).observe(document.body,{childList:true,subtree:true});
 
-  /* Elástico nas pontas das listas horizontais (só horizontal;
-   * dedo pra cima/baixo continua rolando a página). */
-  document.querySelectorAll(".owner-cards,.section-nav").forEach(list=>{
-    let startX=0,startY=0,dragging=false;
-    list.addEventListener("touchstart",e=>{
-      startX=e.touches[0].clientX;startY=e.touches[0].clientY;dragging=true;
-      list.getAnimations().forEach(a=>a.cancel());
-    },{passive:true});
-    list.addEventListener("touchmove",e=>{
-      if(!dragging||reduced)return;
-      const dx=e.touches[0].clientX-startX,dy=e.touches[0].clientY-startY;
-      if(Math.abs(dy)>Math.abs(dx))return;
-      const atStart=list.scrollLeft<=0,atEnd=list.scrollLeft>=list.scrollWidth-list.clientWidth-1;
-      if((atStart&&dx>0)||(atEnd&&dx<0)){
-        const pull=Math.sign(dx)*Math.min(46,Math.abs(dx)*.32);
-        list.style.transform="translateX("+pull+"px)";
-      }else list.style.transform="";
-    },{passive:true});
-    const release=()=>{
-      if(!dragging)return;dragging=false;
-      if(!list.style.transform)return;
-      const from=list.style.transform;list.style.transform="";
-      if(!reduced)list.animate([{transform:from},{transform:"none"}],{duration:460,easing:spring});
-    };
-    list.addEventListener("touchend",release,{passive:true});
-    list.addEventListener("touchcancel",release,{passive:true});
-  });
+  /* Elástico: motor novo no fim do arquivo (cgElastico). */
 
   /* Seção atual destacada na barra (indicador acompanha a rolagem). */
   const navLinks=[...document.querySelectorAll(".section-nav a")];
@@ -1497,7 +1517,7 @@ initBancoImobHandoff();
     const spy=new IntersectionObserver(entries=>{
       entries.forEach(en=>{
         if(!en.isIntersecting)return;
-        navLinks.forEach(a=>a.classList.toggle("cg-current",a===byId.get(en.target.id)));
+        navLinks.forEach(a=>{const cur=a===byId.get(en.target.id);a.classList.toggle("cg-current",cur);if(cur)a.setAttribute("aria-current","true");else a.removeAttribute("aria-current")});
         const link=byId.get(en.target.id),nav=link?.closest(".section-nav");
         if(link&&nav)nav.scrollTo({left:link.offsetLeft-nav.clientWidth/2+link.offsetWidth/2,behavior:reduced?"auto":"smooth"});
       });
@@ -1544,5 +1564,482 @@ initBancoImobHandoff();
     };
     addEventListener("pointermove",move,{passive:true});
     addEventListener("pointerup",up,{passive:true});
+  });
+})();
+
+/* ===== Elástico abençoado + melhorias (2026-12-18) =====
+ * Overscroll tipo iOS de verdade: resistência progressiva (quanto mais
+ * puxa, menos anda), spring suave na volta com um respiro de overshoot,
+ * interrompível (segurar no meio da volta retoma de onde está).
+ * Onde: slider de proprietários e barra de seções (horizontal, nas duas
+ * pontas), página do formulário (vertical), modais com rolagem
+ * (salvar locador, termos/privacidade, login, configurações, gaveta).
+ * A prévia do contrato é um iframe de PDF: o dedo dentro dele rola o
+ * próprio PDF (nativo); ao redor dele a página continua elástica.
+ * Rolagem normal não é tocada: só chamamos preventDefault quando já
+ * passou da ponta (senão, na volta, o navegador rolaria junto e daria
+ * o dobro da velocidade). Por isso o touchmove dos contêineres não é
+ * passive; touchstart é. Só transform, via rAF, will-change só durante
+ * o gesto. prefers-reduced-motion: sem elástico. */
+
+/*CG_ELASTIC_MATH_START*/
+const CG_ELASTIC_MATH=(()=>{
+  /* Resistência progressiva: derivada cai exponencialmente.
+     Puxar 50px rende ~35px de tela; 120px rende ~62px; teto macio. */
+  function resist(raw,maxPull){
+    if(!raw)return 0;
+    const a=Math.abs(raw);
+    return Math.sign(raw)*maxPull*(1-Math.exp(-a/(maxPull*1.15)));
+  }
+  function inverseResist(visual,maxPull){
+    if(!visual)return 0;
+    const ratio=Math.min(.985,Math.abs(visual)/maxPull);
+    return Math.sign(visual)*(-maxPull*1.15*Math.log(1-ratio));
+  }
+  /* Um passo do gesto. state={raw,scroll,maxScroll,manual}
+     raw = quanto já passou da ponta (px de dedo, com sinal);
+     manual = nós estamos rolando na mão (depois de voltar do elástico,
+     o navegador não retoma a rolagem sozinho neste toque).
+     Devolve novo estado + se devemos segurar o gesto (preventDefault). */
+  function pullStep(state,delta){
+    let {raw,scroll,maxScroll,manual}=state;
+    const clampScroll=v=>Math.max(0,Math.min(maxScroll,v));
+    function scrollStep(d){
+      const desired=-d;
+      const next=clampScroll(scroll+desired);
+      const actual=next-scroll;
+      scroll=next;
+      const leftover=-(desired-actual);
+      if(leftover)raw=leftover;
+      return true;
+    }
+    let prevent=false;
+    if(raw!==0){
+      const nextRaw=raw+delta;
+      if((raw>0&&nextRaw<=0)||(raw<0&&nextRaw>=0)){
+        raw=0;manual=true;
+        prevent=scrollStep(nextRaw);
+      }else{raw=nextRaw;prevent=true}
+    }else if(manual){
+      prevent=scrollStep(delta);
+    }else if((scroll<=0&&delta>0)||(scroll>=maxScroll-.5&&delta<0)){
+      raw=delta;prevent=true;
+    }
+    return {raw,scroll,maxScroll,manual,prevent};
+  }
+  /* Spring da volta: amortecimento um tiquinho abaixo do crítico
+     (zeta ~0.69) — passa uns px do zero e assenta, sem quicar. */
+  function springStep(state,dtMs){
+    const k=180,c=18.5;
+    let {x,v}=state;
+    const steps=4,dt=Math.min(32,Math.max(1,dtMs))/1000/steps;
+    for(let i=0;i<steps;i++){
+      const a=-k*x-c*v;
+      v+=a*dt;x+=v*dt;
+    }
+    return {x,v,done:Math.abs(x)<.4&&Math.abs(v)<14};
+  }
+  return {resist,inverseResist,pullStep,springStep};
+})();
+/*CG_ELASTIC_MATH_END*/
+
+(function cgElastico(){
+  const reducedMq=matchMedia("(prefers-reduced-motion: reduce)");
+  const haptic=pattern=>{try{if(navigator.vibrate)navigator.vibrate(pattern)}catch(e){}};
+  window.cgHaptic=haptic;
+
+  /* ---------- Toast com Desfazer (parcela / signatário) ---------- */
+  let toastEl=null,toastTimer=null,toastUndo=null;
+  function hideToast(){
+    if(toastEl){toastEl.classList.remove("show");const el=toastEl;setTimeout(()=>el.remove(),240)}
+    toastEl=null;toastUndo=null;clearTimeout(toastTimer);
+  }
+  window.cgHideUndo=hideToast;
+  window.cgShowUndo=(message,onUndo)=>{
+    hideToast();
+    const el=document.createElement("div");
+    el.className="cg-toast";el.setAttribute("role","status");el.setAttribute("aria-live","polite");
+    const text=document.createElement("span");text.textContent=message;
+    const btn=document.createElement("button");btn.type="button";btn.textContent="Desfazer";
+    btn.onclick=()=>{const fn=toastUndo;hideToast();if(fn)fn();haptic(10)};
+    el.append(text,btn);document.body.appendChild(el);
+    toastEl=el;toastUndo=onUndo;
+    requestAnimationFrame(()=>el.classList.add("show"));
+    toastTimer=setTimeout(hideToast,6500);
+  };
+  document.addEventListener("keydown",e=>{
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="z"&&toastUndo&&
+       !e.target.closest("input,textarea,select,[contenteditable='true']")){
+      e.preventDefault();const fn=toastUndo;hideToast();fn();
+    }
+  });
+
+  /* ---------- Motor elástico ---------- */
+  let spring=null;      /* {apply,clear,x,v,raf,target} */
+  let momentum=null;    /* {raf} */
+  let suppressClickUntil=0;
+  document.addEventListener("click",e=>{
+    if(Date.now()<suppressClickUntil){e.preventDefault();e.stopPropagation();suppressClickUntil=0}
+  },true);
+
+  function cancelSpring(clearIt){
+    if(!spring)return null;
+    cancelAnimationFrame(spring.raf);
+    const s=spring;spring=null;
+    if(clearIt)s.clear();
+    return s;
+  }
+  function cancelMomentum(){
+    if(momentum){cancelAnimationFrame(momentum.raf);momentum=null}
+  }
+  function startSpring(apply,clear,x,v,target){
+    cancelSpring(true);
+    const s={apply,clear,x,v,target,raf:0,last:performance.now()};
+    spring=s;
+    const frame=now=>{
+      if(spring!==s)return;
+      const next=CG_ELASTIC_MATH.springStep(s,now-s.last);
+      s.last=now;s.x=next.x;s.v=next.v;
+      if(next.done){spring=null;clear();return}
+      apply(s.x);
+      s.raf=requestAnimationFrame(frame);
+    };
+    s.raf=requestAnimationFrame(frame);
+  }
+
+  function resolveScroller(target){
+    if(!target||!target.closest)return null;
+    if(target.closest("input,select,textarea,iframe,[contenteditable='true']"))return null;
+    const overlay=target.closest(".cg-overlay");
+    if(overlay)return {el:overlay,axis:"y",target:overlay.querySelector(".cg-modal")||overlay,maxPull:96,modal:true};
+    const legal=target.closest(".bronca-legal-modal");
+    if(legal){const panel=legal.querySelector(".bronca-legal-panel");
+      return {el:panel,axis:"y",target:panel,maxPull:96,modal:true}}
+    const login=target.closest("#cgLoginOverlay");
+    if(login)return {el:login,axis:"y",target:login.querySelector(".bronca-card")||login,maxPull:80,modal:true};
+    const settings=target.closest("#unifiedSettingsPage");
+    if(settings)return {el:settings,axis:"y",target:settings.querySelector(".usp-inner")||settings,maxPull:96,modal:true};
+    const drawer=target.closest("#unifiedSettingsDrawer");
+    if(drawer&&drawer.classList.contains("open"))
+      return {el:drawer,axis:"y",target:drawer,maxPull:80,modal:true};
+    const owners=target.closest(".owner-cards");
+    if(owners)return {el:owners,axis:"x",target:owners,maxPull:84};
+    const nav=target.closest(".section-nav");
+    if(nav)return {el:nav,axis:"x",target:nav,varPull:true,maxPull:72};
+    if(document.body.style.overflow==="hidden")return null;
+    const main=document.querySelector("main.app");
+    if(main&&main.contains(target))
+      return {el:document.scrollingElement||document.documentElement,axis:"y",target:main,maxPull:104,page:true};
+    return null;
+  }
+  function pageConfig(){
+    const main=document.querySelector("main.app");
+    if(!main||document.body.style.overflow==="hidden")return null;
+    return {el:document.scrollingElement||document.documentElement,axis:"y",target:main,maxPull:104,page:true};
+  }
+  function metrics(cfg){
+    if(cfg.axis==="x")return {scroll:cfg.el.scrollLeft,max:Math.max(0,cfg.el.scrollWidth-cfg.el.clientWidth)};
+    const max=cfg.page?Math.max(0,cfg.el.scrollHeight-innerHeight)
+                      :Math.max(0,cfg.el.scrollHeight-cfg.el.clientHeight);
+    return {scroll:cfg.el.scrollTop,max};
+  }
+  function setScroll(cfg,value){
+    if(cfg.axis==="x")cfg.el.scrollLeft=value;else cfg.el.scrollTop=value;
+  }
+
+  function attachElastic(root){
+    if(!root||root.dataset.cgElastic)return;
+    root.dataset.cgElastic="1";
+    let g=null; /* gesto atual */
+
+    root.addEventListener("touchstart",e=>{
+      if(reducedMq.matches||e.touches.length!==1){g=null;return}
+      cancelMomentum();
+      const cfg=resolveScroller(e.target);
+      if(!cfg){g=null;return}
+      /* Interromper a volta: segurar no meio retoma da posição atual. */
+      let startRaw=0;
+      if(spring&&spring.target===cfg.target){
+        const s=cancelSpring(false);
+        startRaw=CG_ELASTIC_MATH.inverseResist(s.x,cfg.maxPull);
+      }else cancelSpring(true);
+      const t=e.touches[0],m=metrics(cfg);
+      g={cfg,startX:t.clientX,startY:t.clientY,lastX:t.clientX,lastY:t.clientY,
+         lastT:performance.now(),axisLocked:false,dead:false,
+         state:{raw:startRaw,scroll:m.scroll,maxScroll:m.max,manual:false},
+         visual:CG_ELASTIC_MATH.resist(startRaw,cfg.maxPull),
+         maxVisual:Math.abs(CG_ELASTIC_MATH.resist(startRaw,cfg.maxPull)),
+         velocity:0,raf:0,pending:null,hapticEdge:false};
+      if(startRaw)applyVisual(g,g.visual);
+    },{passive:true});
+
+    function applyVisual(gesture,visual){
+      const {cfg}=gesture;
+      cfg.target.classList.add("cg-elastic-active");
+      if(cfg.varPull){
+        cfg.target.style.setProperty("--cg-pull-x",visual.toFixed(1)+"px");
+      }else{
+        cfg.target.style.transform=cfg.axis==="x"
+          ?"translate3d("+visual.toFixed(1)+"px,0,0)"
+          :"translate3d(0,"+visual.toFixed(1)+"px,0)";
+      }
+    }
+    function clearVisual(cfg){
+      cfg.target.classList.remove("cg-elastic-active");
+      if(cfg.varPull)cfg.target.style.removeProperty("--cg-pull-x");
+      else cfg.target.style.transform="";
+    }
+    function scheduleApply(gesture,visual){
+      gesture.pending=visual;
+      if(gesture.raf)return;
+      gesture.raf=requestAnimationFrame(()=>{
+        gesture.raf=0;
+        if(gesture.pending!==null)applyVisual(gesture,gesture.pending);
+        gesture.pending=null;
+      });
+    }
+
+    root.addEventListener("touchmove",e=>{
+      if(!g||g.dead||e.touches.length!==1)return;
+      const t=e.touches[0];
+      const dxTotal=t.clientX-g.startX,dyTotal=t.clientY-g.startY;
+      if(!g.axisLocked){
+        if(Math.max(Math.abs(dxTotal),Math.abs(dyTotal))<7)return;
+        const horizontal=Math.abs(dxTotal)>Math.abs(dyTotal)*1.15;
+        const vertical=Math.abs(dyTotal)>Math.abs(dxTotal)*1.15;
+        if(g.cfg.axis==="x"&&vertical){
+          /* Dedo foi pra cima/baixo numa lista horizontal: quem rola
+             (e estica) é a página. */
+          const page=pageConfig();
+          if(!page){g.dead=true;return}
+          clearVisual(g.cfg);g.cfg=page;
+          const m=metrics(page);
+          g.state={raw:0,scroll:m.scroll,maxScroll:m.max,manual:false};
+          g.axisLocked=true;
+        }else if(g.cfg.axis==="y"&&horizontal){g.dead=true;return}
+        else if(horizontal||vertical)g.axisLocked=true;
+        else return;
+        g.lastX=t.clientX;g.lastY=t.clientY;g.lastT=performance.now();
+        return;
+      }
+      const now=performance.now(),dt=Math.max(1,now-g.lastT);
+      const delta=g.cfg.axis==="x"?t.clientX-g.lastX:t.clientY-g.lastY;
+      g.lastX=t.clientX;g.lastY=t.clientY;g.lastT=now;
+      if(!delta)return;
+      g.velocity=g.velocity*.65+(delta/dt)*.35;
+      /* Rolagem nativa em andamento: sincroniza a posição real antes
+         de decidir se já bateu na ponta. */
+      if(!g.state.manual&&g.state.raw===0){
+        const m=metrics(g.cfg);
+        g.state.scroll=m.scroll;g.state.maxScroll=m.max;
+      }
+      const next=CG_ELASTIC_MATH.pullStep(g.state,delta);
+      g.state=next;
+      if(next.prevent){
+        e.preventDefault();
+        if(next.manual||next.raw!==0)setScroll(g.cfg,next.scroll);
+      }
+      g.visual=CG_ELASTIC_MATH.resist(next.raw,g.cfg.maxPull);
+      g.maxVisual=Math.max(g.maxVisual,Math.abs(g.visual));
+      if(Math.abs(g.visual)>36&&!g.hapticEdge){g.hapticEdge=true;haptic(6)}
+      if(next.raw!==0||g.visual!==0)scheduleApply(g,g.visual);
+      else if(g.pending!==null||g.cfg.target.classList.contains("cg-elastic-active")){
+        scheduleApply(g,0);
+      }
+    },{passive:false});
+
+    function release(cancelled){
+      if(!g)return;
+      const gesture=g;g=null;
+      if(gesture.raf)cancelAnimationFrame(gesture.raf);
+      const {cfg,state}=gesture;
+      if(gesture.maxVisual>14)suppressClickUntil=Date.now()+420;
+      if(reducedMq.matches){clearVisual(cfg);return}
+      if(state.raw!==0||gesture.visual!==0){
+        const x=CG_ELASTIC_MATH.resist(state.raw,cfg.maxPull);
+        const v=cancelled?0:Math.max(-900,Math.min(900,gesture.velocity*1000*.42));
+        startSpring(val=>applyVisual(gesture,val),()=>clearVisual(cfg),x,v,cfg.target);
+        return;
+      }
+      clearVisual(cfg);
+      /* Voltou do elástico e soltou com embalo: continua rolando e,
+         se bater na outra ponta com força, estica um pouquinho. */
+      if(!cancelled&&state.manual&&Math.abs(gesture.velocity)>.32){
+        let scrollV=-gesture.velocity,last=performance.now();
+        const m={raf:0};momentum=m;
+        const frame=now=>{
+          if(momentum!==m)return;
+          const dt=Math.min(32,now-last);last=now;
+          scrollV*=Math.exp(-dt/300);
+          const cur=metrics(cfg);
+          const wanted=cur.scroll+scrollV*dt;
+          const clamped=Math.max(0,Math.min(cur.max,wanted));
+          setScroll(cfg,clamped);
+          if(clamped!==wanted&&Math.abs(scrollV)>.25){
+            momentum=null;
+            const pull=-Math.sign(scrollV)*Math.min(34,Math.abs(scrollV)*16);
+            startSpring(val=>applyVisual(gesture,val),()=>clearVisual(cfg),pull,0,cfg.target);
+            return;
+          }
+          if(Math.abs(scrollV)<.02){momentum=null;return}
+          m.raf=requestAnimationFrame(frame);
+        };
+        m.raf=requestAnimationFrame(frame);
+      }
+    }
+    root.addEventListener("touchend",()=>release(false),{passive:true});
+    root.addEventListener("touchcancel",()=>release(true),{passive:true});
+  }
+
+  const main=document.querySelector("main.app");
+  if(main)attachElastic(main);
+  const attachModals=()=>{
+    document.querySelectorAll(".cg-overlay,.bronca-legal-modal,#cgLoginOverlay,#unifiedSettingsPage,#unifiedSettingsDrawer")
+      .forEach(attachElastic);
+  };
+  attachModals();
+  new MutationObserver(attachModals).observe(document.body,{childList:true,subtree:false});
+  reducedMq.addEventListener?.("change",()=>{if(reducedMq.matches){cancelSpring(true);cancelMomentum()}});
+
+  /* ---------- Busca de proprietário: limpar rápido ---------- */
+  const search=$("ownerSearch");
+  if(search&&!search.closest(".owner-search-wrap")){
+    const wrap=document.createElement("div");wrap.className="owner-search-wrap";
+    search.parentNode.insertBefore(wrap,search);wrap.appendChild(search);
+    const clear=document.createElement("button");
+    clear.type="button";clear.className="owner-search-clear";
+    clear.setAttribute("aria-label","Limpar busca");clear.textContent="×";clear.hidden=true;
+    wrap.appendChild(clear);
+    const sync=()=>{clear.hidden=!search.value};
+    search.addEventListener("input",sync);sync();
+    clear.onclick=()=>{
+      search.value="";sync();
+      search.dispatchEvent(new Event("input",{bubbles:true}));
+      search.focus();haptic(8);
+    };
+    search.addEventListener("keydown",e=>{
+      if(e.key==="Enter"){
+        e.preventDefault();
+        document.querySelector("#ownerCards [data-owner-card]")?.focus();
+      }
+      if(e.key==="Escape"&&search.value){e.preventDefault();clear.onclick()}
+    });
+  }
+
+  /* ---------- Teclado certo + Enter avança o campo ---------- */
+  function enhanceFields(scope){
+    const scopeEl=scope||document;
+    const found=scopeEl.querySelectorAll?[...scopeEl.querySelectorAll("input,select,textarea")]:[];
+    if(scopeEl.matches?.("input,select,textarea"))found.unshift(scopeEl);
+    found.forEach(el=>{
+      if(el.dataset.cgEnhanced)return;el.dataset.cgEnhanced="1";
+      const id=el.id||"";
+      if(el.classList.contains("cpf")||el.classList.contains("cep")||id==="ownerCnpj"||el.hasAttribute("data-extra-cpf"))
+        el.inputMode="numeric";
+      if(el.classList.contains("cep"))el.autocomplete="postal-code";
+      if(/Pct$/.test(id))el.inputMode="decimal";
+      if(id==="capacity")el.inputMode="numeric";
+      if(/Uf$/.test(id)){el.autocomplete="address-level1";el.autocapitalize="characters"}
+      if(/City$/.test(id))el.autocomplete="address-level2";
+      if(/Street$/.test(id))el.autocomplete="address-line1";
+      if(/Bairro$/.test(id))el.autocomplete="address-level3";
+      if(/Name$/.test(id)||el.hasAttribute("data-extra-name")){
+        el.autocomplete="name";el.autocapitalize="words";
+      }
+      if(/Agency$|Account$|Pix$/.test(id)){el.autocomplete="off";el.spellcheck=false}
+      if(el.closest("#contratoForm")&&el.tagName==="INPUT"&&
+         !["date","time","checkbox","radio","file","hidden"].includes(el.type))
+        el.enterKeyHint="next";
+    });
+  }
+  enhanceFields(document);
+  new MutationObserver(records=>records.forEach(r=>r.addedNodes.forEach(n=>{
+    if(n.nodeType===1)enhanceFields(n);
+  }))).observe(document.body,{childList:true,subtree:true});
+
+  document.querySelector("#contratoForm")?.addEventListener("keydown",e=>{
+    if(e.key!=="Enter")return;
+    const el=e.target;
+    if(!el.matches("input")||["date","time","checkbox","radio","file","hidden"].includes(el.type))return;
+    e.preventDefault();
+    const fields=[...document.querySelectorAll("#contratoForm input,#contratoForm select,#contratoForm textarea")]
+      .filter(f=>!f.disabled&&!f.readOnly&&f.type!=="hidden"&&f.offsetParent!==null);
+    const next=fields[fields.indexOf(el)+1];
+    if(next){
+      next.focus({preventScroll:true});
+      next.scrollIntoView({block:"center",behavior:reducedMq.matches?"auto":"smooth"});
+      if(next.select&&next.type==="text")setTimeout(()=>next.select(),60);
+    }else el.blur();
+  });
+
+  /* ---------- Gerar/enviar: trava de duplo clique + estado real ---------- */
+  let lastGenerateBtn=null,lastGenerateAt=0;
+  document.addEventListener("click",e=>{
+    const btn=e.target.closest("#btnGerarTop,#btnGerarBottom,#btnGerarDocx,#btnGerarDocxTop");
+    if(btn){lastGenerateBtn=btn;lastGenerateAt=Date.now()}
+    const busyBtn=e.target.closest("#btnFinalPreview,#btnSendClicksign,#btnEditText");
+    if(busyBtn){
+      haptic(10);
+      setTimeout(()=>{
+        if(!busyBtn.disabled)return;
+        busyBtn.classList.add("cg-busy");busyBtn.setAttribute("aria-busy","true");
+        const poll=setInterval(()=>{
+          if(!busyBtn.disabled){
+            clearInterval(poll);busyBtn.classList.remove("cg-busy");
+            busyBtn.removeAttribute("aria-busy");
+          }
+        },220);
+      },30);
+    }
+  },true);
+  const generateBtns=()=>[...document.querySelectorAll("#btnGerarTop,#btnGerarBottom,#btnGerarDocx,#btnGerarDocxTop")];
+  document.addEventListener("cg-generate-start",()=>{
+    generateBtns().forEach(b=>{
+      b.disabled=true;b.setAttribute("aria-busy","true");
+      if(b===lastGenerateBtn&&Date.now()-lastGenerateAt<2500){
+        b.dataset.cgLabel=b.textContent;b.textContent="Gerando…";b.classList.add("cg-busy");
+      }
+    });
+  });
+  document.addEventListener("cg-generate-end",()=>{
+    generateBtns().forEach(b=>{
+      b.disabled=false;b.removeAttribute("aria-busy");b.classList.remove("cg-busy");
+      if(b.dataset.cgLabel){b.textContent=b.dataset.cgLabel;delete b.dataset.cgLabel}
+    });
+    haptic(12);
+  });
+  const clicksignResult=$("clicksignResult");
+  if(clicksignResult){
+    new MutationObserver(()=>{
+      const text=clicksignResult.textContent||"";
+      if(/Enviado para assinatura/.test(text))haptic([14,50,14]);
+      else if(/Não foi possível enviar/.test(text))haptic(28);
+    }).observe(clicksignResult,{childList:true,subtree:true});
+  }
+
+  /* ---------- Rascunho: confirma que salvou neste aparelho ---------- */
+  let draftNoteTimer=null;
+  document.querySelector("#contratoForm")?.addEventListener("input",()=>{
+    clearTimeout(draftNoteTimer);
+    draftNoteTimer=setTimeout(()=>{
+      const note=$("draftNote");if(!note)return;
+      const hasContent=[...document.querySelectorAll("#contratoForm input,#contratoForm select")]
+        .some(el=>String(el.value||"").trim());
+      if(hasContent)note.textContent="Rascunho salvo neste aparelho às "+
+        new Date().toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"})+".";
+    },650);
+  });
+
+  /* ---------- Offline discreto ---------- */
+  const offlinePill=document.createElement("div");
+  offlinePill.className="cg-offline";offlinePill.setAttribute("role","status");
+  offlinePill.textContent="Sem conexão — o rascunho fica neste aparelho; gerar e enviar podem falhar.";
+  offlinePill.hidden=navigator.onLine;
+  document.body.appendChild(offlinePill);
+  addEventListener("offline",()=>{offlinePill.hidden=false});
+  addEventListener("online",()=>{
+    offlinePill.hidden=true;
+    window.cgShowUndo("Conexão voltou ✓",null);
+    const btn=document.querySelector(".cg-toast button");if(btn)btn.hidden=true;
   });
 })();

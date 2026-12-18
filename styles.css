@@ -253,3 +253,51 @@ html[data-theme="dark"] .bronca-legal-panel{background:#1d2c3f;color:#f4f1e8}
 html[data-theme="dark"] .bronca-legal-panel h2,html[data-theme="dark"] .bronca-legal-panel h3{color:#f3e5c3}
 html[data-theme="dark"] .bronca-legal-panel p,html[data-theme="dark"] .bronca-legal-panel li{color:#d8dee6}
 @media(prefers-reduced-motion:reduce){.bronca-card,.bronca-legal-panel{animation:none}.bronca-form-wrap,.soc-btn{transition:none}}
+
+/* ===== Elástico abençoado + melhorias (2026-12-18) =====
+ * overscroll-behavior none/contain: o glow e o pull-to-refresh do
+ * Chrome não competem com o rubber-band nosso. Identidade mantida:
+ * creme domina, navy estrutura, dourado só no destaque. */
+html,body{overscroll-behavior-y:none}
+body .owner-cards,body .section-nav{overscroll-behavior-x:contain}
+.cg-overlay,.bronca-legal-panel,.bronca-legal-modal,#cgLoginOverlay,
+#unifiedSettingsPage,#unifiedSettingsDrawer{overscroll-behavior:contain}
+.cg-elastic-active{will-change:transform;transition:none!important}
+body .section-nav>a{transform:translateX(var(--cg-pull-x,0px)) scale(var(--cg-nav-scale,1))}
+body .section-nav>a:active{--cg-nav-scale:.94}
+body .section-nav.cg-elastic-active>a{transition:none;will-change:transform}
+
+/* Busca de proprietário: limpar rápido, destaque, vazio útil */
+.owner-search-wrap{position:relative;flex:1 1 280px;max-width:440px;min-width:min(280px,100%)}
+.owner-search-wrap .owner-search{width:100%;padding-right:48px}
+.owner-search-clear{position:absolute;right:5px;top:50%;transform:translateY(-50%);width:40px;height:40px;border:0;border-radius:50%;background:var(--theme-surface-2,#e9e8e5);color:var(--theme-text,#28292d);font-size:20px;line-height:1;cursor:pointer;transition:transform .16s var(--cg-spring)}
+.owner-search-clear:active{transform:translateY(-50%) scale(.9)}
+.owner-search-clear:focus-visible{outline:2px solid var(--theme-gold,#b49350);outline-offset:2px}
+.cg-mark{background:color-mix(in srgb,var(--theme-gold,#b49350) 42%,transparent);color:inherit;border-radius:3px;padding:0 1px}
+.owner-empty{flex:1 0 min(300px,86vw);align-self:stretch;display:grid;align-content:center;gap:6px;padding:16px;border:1.5px dashed var(--theme-line,#d8d6d0);border-radius:16px;color:var(--theme-muted,#6f7075);font-size:.9rem}
+.owner-empty b{color:var(--theme-text,#28292d)}
+.owner-empty .btn{justify-self:start;margin-top:4px}
+
+/* Toast com Desfazer: navy, texto creme, ação dourada */
+.cg-toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));z-index:10040;display:flex;align-items:center;gap:14px;max-width:min(92vw,460px);padding:12px 12px 12px 18px;border-radius:14px;background:var(--theme-navy,#17324f);color:#f6f5f1;box-shadow:var(--cg-shadow-lg);font-size:.92rem;opacity:0;transform:translate(-50%,16px) scale(.97);transition:opacity .24s var(--cg-ease),transform .38s var(--cg-spring);pointer-events:none}
+.cg-toast.show{opacity:1;transform:translate(-50%,0) scale(1);pointer-events:auto}
+.cg-toast button{flex:0 0 auto;min-height:44px;padding:9px 15px;border:0;border-radius:10px;background:var(--theme-gold,#b49350);color:#fffefa;font:inherit;font-weight:800;cursor:pointer;transition:transform .16s var(--cg-spring)}
+.cg-toast button:active{transform:scale(.94)}
+.cg-toast button:focus-visible{outline:2px solid #f6f5f1;outline-offset:2px}
+html[data-theme="dark"] .cg-toast{background:#10263d;border:1px solid var(--theme-line,#4b4c50)}
+html[data-theme="dark"] .cg-toast button{color:#222326}
+
+/* Offline discreto */
+.cg-offline{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));z-index:10039;transform:translateX(-50%);max-width:92vw;padding:9px 15px;border-radius:999px;background:var(--theme-surface,#fffefa);color:var(--theme-text,#28292d);border:1px solid var(--theme-gold,#b49350);box-shadow:var(--cg-shadow);font-size:.82rem;font-weight:650;text-align:center}
+.cg-offline[hidden]{display:none}
+
+/* Gerando/enviando: estado real, sem duplo clique */
+body .btn:disabled{opacity:.62;cursor:wait}
+@keyframes cg-spin{to{transform:rotate(360deg)}}
+body .btn.cg-busy::before{content:"";display:inline-block;width:14px;height:14px;margin-right:8px;vertical-align:-2px;border-radius:50%;border:2px solid currentColor;border-top-color:transparent;animation:cg-spin .7s linear infinite}
+
+@media print{.cg-toast,.cg-offline,.owner-search-clear{display:none!important}}
+@media(prefers-reduced-motion:reduce){
+  .cg-toast{transition:opacity .01s}
+  body .btn.cg-busy::before{animation-duration:1.6s}
+}
