@@ -1334,7 +1334,7 @@ initBancoImobHandoff();
  *   publicar. Só isso.
  * - APPLE_LOGIN_ATIVO: Apple segue só visual, com aviso honesto
  *   (exigiria conta Apple Developer paga, fora do sempre-gratuito). */
-const GOOGLE_LOGIN_ATIVO=false;
+const GOOGLE_LOGIN_ATIVO=true;
 const APPLE_LOGIN_ATIVO=false;
 const CG_SUPABASE_URL="https://ctfmuvtvjvlzjiapyrdh.supabase.co";
 const CG_SUPABASE_KEY="sb_publishable_EpiB8s1RrbMW9_75MkF01w_7AdDhMhT";
