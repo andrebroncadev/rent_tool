@@ -148,7 +148,7 @@ body .section-nav{overscroll-behavior-x:contain;scroll-snap-type:x proximity;pad
 body .section-nav a{display:inline-flex;align-items:center;min-height:44px;scroll-snap-align:start;transition:transform .16s var(--cg-spring),background .2s,color .2s,border-color .2s;box-shadow:0 1px 3px rgba(23,50,79,.06)}
 body .section-nav a:active{transform:scale(.94)}
 body .section-nav a.cg-current{background:var(--theme-navy,#17324f);border-color:var(--theme-navy,#17324f);color:#fff}
-html[data-theme="dark"] body .section-nav a.cg-current{background:var(--theme-gold,#d2b46b);border-color:var(--theme-gold,#d2b46b);color:#211d19}
+html[data-theme="dark"] body .section-nav a.cg-current{background:var(--theme-gold,#d2b46b);border-color:var(--theme-gold,#d2b46b);color:#222326}
 
 /* Cartões de proprietário: elástico nas pontas, expansão a partir do toque */
 body .owner-cards{overscroll-behavior-x:contain;scroll-snap-type:x proximity;-webkit-mask-image:linear-gradient(90deg,transparent,#000 16px,#000 calc(100% - 16px),transparent);mask-image:linear-gradient(90deg,transparent,#000 16px,#000 calc(100% - 16px),transparent);touch-action:pan-x pan-y}
@@ -245,11 +245,11 @@ body .chip{transition:background .25s,color .25s,transform .25s var(--cg-spring)
 .bronca-legal-panel h3{margin:18px 0 4px;font:800 14px system-ui,sans-serif;color:#17324f}
 .bronca-legal-panel p,.bronca-legal-panel li{font-size:13.5px;line-height:1.65;color:#3d4654}
 .bronca-legal-close{width:100%;min-height:48px;margin-top:20px;border:0;border-radius:12px;background:#17324f;color:#fff;font:700 14px system-ui,sans-serif;cursor:pointer}
-html[data-theme="dark"] .bronca-card{background:rgba(33,29,25,.78);border-color:rgba(243,229,195,.28);color:#f4f1e8}
+html[data-theme="dark"] .bronca-card{background:rgba(45,47,51,.78);border-color:rgba(243,229,195,.28);color:#f4f1e8}
 html[data-theme="dark"] .bronca-sub,html[data-theme="dark"] .bronca-legal,html[data-theme="dark"] .bronca-note,html[data-theme="dark"] .bronca-feedback{color:#d8d0c2}
 html[data-theme="dark"] .soc-google{color:#f4f1e8;border-color:rgba(244,241,232,.55)}
 html[data-theme="dark"] .bronca-email-toggle{color:#f3e5c3}
-html[data-theme="dark"] .bronca-legal-panel{background:#2b2620;color:#f4f1e8}
+html[data-theme="dark"] .bronca-legal-panel{background:var(--theme-surface,#2d2f33);color:var(--theme-text,#f4f1e8)}
 html[data-theme="dark"] .bronca-legal-panel h2,html[data-theme="dark"] .bronca-legal-panel h3{color:#f3e5c3}
 html[data-theme="dark"] .bronca-legal-panel p,html[data-theme="dark"] .bronca-legal-panel li{color:#d8dee6}
 @media(prefers-reduced-motion:reduce){.bronca-card,.bronca-legal-panel{animation:none}.bronca-form-wrap,.soc-btn{transition:none}}
@@ -284,8 +284,8 @@ body .section-nav.cg-elastic-active>a{transition:none;will-change:transform}
 .cg-toast button{flex:0 0 auto;min-height:44px;padding:9px 15px;border:0;border-radius:10px;background:var(--theme-gold,#b49350);color:#fffefa;font:inherit;font-weight:800;cursor:pointer;transition:transform .16s var(--cg-spring)}
 .cg-toast button:active{transform:scale(.94)}
 .cg-toast button:focus-visible{outline:2px solid #f6f5f1;outline-offset:2px}
-html[data-theme="dark"] .cg-toast{background:#2b2620;border:1px solid var(--theme-line,#4e463c)}
-html[data-theme="dark"] .cg-toast button{color:#211d19}
+html[data-theme="dark"] .cg-toast{background:var(--theme-surface,#2d2f33);border:1px solid var(--theme-line,#4b4c50)}
+html[data-theme="dark"] .cg-toast button{color:#222326}
 
 /* Offline discreto */
 .cg-offline{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));z-index:10039;transform:translateX(-50%);max-width:92vw;padding:9px 15px;border-radius:999px;background:var(--theme-surface,#fffefa);color:var(--theme-text,#28292d);border:1px solid var(--theme-gold,#b49350);box-shadow:var(--cg-shadow);font-size:.82rem;font-weight:650;text-align:center}
