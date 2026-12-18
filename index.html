@@ -131,4 +131,36 @@ footer{margin-top:28px;color:var(--muted);font-size:.8rem}
  const obs=new MutationObserver(records=>{if(records.some(r=>!r.target.closest?.('#unifiedSettingsDrawer')&&!r.target.closest?.('#unifiedSettingsPage'))){addBurger();collectPages()}});obs.observe(document.body,{childList:true,subtree:true});addBurger();collectPages();theme();
 })();
 </script>
+<style id="cg-ux-style">
+/* UI/UX CG 2026-12-18: entrada suave, sombras em camadas, Fitts, squash */
+:root{--cg-spring:cubic-bezier(.22,1.36,.36,1);--cg-ease:cubic-bezier(.22,.9,.28,1)}
+@keyframes cg-rise{from{opacity:0;transform:translateY(14px) scale(.992)}to{opacity:1;transform:none}}
+main>.brand,main>.eyebrow,main>h1,main>.intro,main>.list>*,main>footer{animation:cg-rise .55s var(--cg-ease) both}
+main>.eyebrow{animation-delay:.05s}main>h1{animation-delay:.1s}main>.intro{animation-delay:.15s}
+main>.list>*:nth-child(1){animation-delay:.2s}main>.list>*:nth-child(2){animation-delay:.26s}
+main>.list>*:nth-child(3){animation-delay:.32s}main>.list>*:nth-child(4){animation-delay:.38s}
+main>.list>*:nth-child(5){animation-delay:.44s}main>footer{animation-delay:.5s}
+.contract{min-height:92px;border-radius:18px;box-shadow:0 1px 2px rgba(23,50,79,.05),0 4px 14px rgba(23,50,79,.06),0 14px 34px rgba(23,50,79,.07);transition:transform .3s var(--cg-spring),border-color .18s,background .18s,box-shadow .25s}
+html[data-theme="dark"] .contract{box-shadow:0 1px 2px rgba(0,0,0,.35),0 4px 14px rgba(0,0,0,.3),0 14px 34px rgba(0,0,0,.34)}
+a.contract:active{transform:scale(.97)}
+a.contract .icon,a.contract .arrow{transition:transform .3s var(--cg-spring),filter .2s}
+a.contract:active .icon{transform:scale(.88);filter:blur(.7px)}
+a.contract:active .arrow{transform:translateX(4px);filter:blur(.5px)}
+.contract:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+.brand-mark{box-shadow:0 2px 6px rgba(181,35,50,.22),0 10px 24px rgba(181,35,50,.18)}
+#unifiedSettingsDrawer{transition:transform .42s var(--cg-spring)}
+#unifiedSettingsBackdrop{backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);transition:opacity .24s var(--cg-ease),visibility .24s}
+#unifiedSettingsPage .usp-switch span:before{transition:transform .34s var(--cg-spring),background .2s}
+#unifiedSettingsPage .usp-switch:active span:before{transform:scaleX(1.25)}
+#unifiedSettingsPage .usp-switch:active input:checked+span:before{transform:translateX(19px) scaleX(1.25)}
+#unifiedSettingsPage .usp-item{box-shadow:0 1px 2px rgba(23,50,79,.05),0 8px 22px rgba(23,50,79,.06)}
+#unifiedSettingsPage .usp-action,#unifiedSettingsPage .usp-back{min-height:48px;transition:transform .16s var(--cg-spring)}
+#unifiedSettingsPage .usp-action:active,#unifiedSettingsPage .usp-back:active{transform:scale(.95)}
+.theme-toggle{transition:opacity .18s,transform .2s var(--cg-spring),filter .18s}
+.theme-toggle.cg-morph{filter:blur(3px);opacity:.45;transform:scale(.92)}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important}}
+</style>
+<script>
+(function(){document.addEventListener('click',function(e){var t=e.target.closest('.theme-toggle');if(!t||matchMedia('(prefers-reduced-motion: reduce)').matches)return;t.classList.add('cg-morph');setTimeout(function(){t.classList.remove('cg-morph')},190)},true)})();
+</script>
 </body></html>

@@ -53,7 +53,7 @@ cep("owner","ownerCep");cep("tenant","tenantCep");cep("property","propertyCep");
 
 document.querySelectorAll("[data-owner-type]").forEach(b=>b.onclick=()=>{
   ownerType=b.dataset.ownerType;
-  document.querySelectorAll(".pill").forEach(x=>x.classList.remove("active"));
+  b.closest(".toggle-row")?.querySelectorAll(".pill").forEach(x=>x.classList.remove("active"));
   b.classList.add("active");
   $("ownerPJ").classList.toggle("hidden",ownerType!=="pj");
   $("ownerPF").classList.toggle("hidden",ownerType!=="pf");
@@ -1326,5 +1326,182 @@ initBancoImobHandoff();
       err.textContent=ex.message;
       btn.disabled=false;btn.textContent="Entrar";
     }
+  });
+})();
+
+/* ===== UI/UX CG (2026-12-18): movimento leve, sem tocar na lógica =====
+ * Expandir a partir do toque, glide nas pílulas, elástico nas listas,
+ * seções recolhíveis, pulso de confirmação, swipe nas parcelas/signatários.
+ * Tudo interrompível (WAAPI cancelável) e respeitando reduced-motion. */
+(function cgUx(){
+  const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const spring="cubic-bezier(.22,1.36,.36,1)",ease="cubic-bezier(.22,.9,.28,1)";
+  let lastTap={x:innerWidth/2,y:120};
+
+  /* Origem do toque: modal e formulário nascem de onde ele tocou. */
+  document.addEventListener("pointerdown",e=>{
+    lastTap={x:e.clientX,y:e.clientY};
+    document.documentElement.style.setProperty("--cg-ox",e.clientX+"px");
+    document.documentElement.style.setProperty("--cg-oy",e.clientY+"px");
+  },{passive:true,capture:true});
+
+  /* Ao abrir o contrato (cartão ou em branco), seções expandem do toque. */
+  let wasStart=document.body.classList.contains("cg-start");
+  new MutationObserver(()=>{
+    const isStart=document.body.classList.contains("cg-start");
+    if(wasStart&&!isStart&&!reduced){
+      document.querySelectorAll("#contratoForm>.card,#contratoForm>.bottom").forEach((card,i)=>{
+        const r=card.getBoundingClientRect();
+        const ox=Math.min(100,Math.max(0,(lastTap.x-r.left)/Math.max(1,r.width)*100));
+        card.getAnimations().forEach(a=>a.cancel());
+        card.animate([
+          {opacity:0,transform:"translateY(18px) scale(.965)",transformOrigin:ox+"% 0%"},
+          {opacity:1,transform:"none",transformOrigin:ox+"% 0%"}
+        ],{duration:520,delay:Math.min(i*55,330),easing:spring,fill:"backwards"});
+      });
+    }
+    wasStart=isStart;
+  }).observe(document.body,{attributes:true,attributeFilter:["class"]});
+
+  /* Seções recolhíveis pelo título (interrompível: tocar de novo reverte). */
+  document.querySelectorAll("#contratoForm>.card>.card-title").forEach(title=>{
+    const card=title.parentElement,body=card.querySelector(".card-body");
+    if(!body)return;
+    title.classList.add("cg-collapsible");
+    title.setAttribute("role","button");title.setAttribute("tabindex","0");
+    title.setAttribute("aria-expanded","true");
+    title.title="Toque para recolher ou abrir esta seção";
+    const chev=document.createElement("span");
+    chev.className="cg-chevron";chev.setAttribute("aria-hidden","true");chev.textContent="⌄";
+    title.appendChild(chev);
+    let anim=null;
+    const toggle=()=>{
+      const collapsed=card.classList.toggle("cg-collapsed");
+      title.setAttribute("aria-expanded",String(!collapsed));
+      if(reduced){body.style.display=collapsed?"none":"";return}
+      if(anim)anim.cancel();
+      body.style.display="";
+      const h=body.scrollHeight;
+      anim=body.animate(
+        collapsed?[{height:h+"px",opacity:1},{height:"0px",opacity:0}]
+                 :[{height:"0px",opacity:0},{height:h+"px",opacity:1}],
+        {duration:380,easing:spring});
+      anim.onfinish=()=>{body.style.display=collapsed?"none":"";anim=null};
+      anim.oncancel=()=>{anim=null};
+    };
+    title.addEventListener("click",e=>{if(!e.target.closest("button,a,input,select"))toggle()});
+    title.addEventListener("keydown",e=>{
+      if(e.key==="Enter"||e.key===" "){e.preventDefault();toggle()}
+    });
+    /* Navegar pela barra de seções abre a seção se estiver recolhida. */
+    document.querySelector('.section-nav a[href="#'+card.id+'"]')
+      ?.addEventListener("click",()=>{if(card.classList.contains("cg-collapsed"))toggle()});
+  });
+
+  /* Glide nas pílulas (PF/PJ, canal de assinatura) — segue a ativa. */
+  function glideRow(row){
+    if(!row||row.dataset.cgGlide)return;row.dataset.cgGlide="1";
+    const glide=document.createElement("span");
+    glide.className="cg-pill-glide";glide.setAttribute("aria-hidden","true");
+    row.prepend(glide);row.classList.add("cg-glide");
+    const move=()=>{
+      const active=row.querySelector(".pill.active");
+      if(!active){glide.style.opacity="0";return}
+      glide.style.opacity="1";
+      glide.style.width=active.offsetWidth+"px";
+      glide.style.transform="translateX("+active.offsetLeft+"px)";
+    };
+    row._cgMove=move;
+    row.addEventListener("click",()=>requestAnimationFrame(move));
+    new MutationObserver(move).observe(row,{subtree:true,attributes:true,attributeFilter:["class"]});
+    addEventListener("resize",move);
+    requestAnimationFrame(move);setTimeout(move,350);
+  }
+  const scanPills=()=>document.querySelectorAll(".toggle-row").forEach(glideRow);
+  scanPills();
+  new MutationObserver(scanPills).observe(document.body,{childList:true,subtree:true});
+
+  /* Elástico nas pontas das listas horizontais (só horizontal;
+   * dedo pra cima/baixo continua rolando a página). */
+  document.querySelectorAll(".owner-cards,.section-nav").forEach(list=>{
+    let startX=0,startY=0,dragging=false;
+    list.addEventListener("touchstart",e=>{
+      startX=e.touches[0].clientX;startY=e.touches[0].clientY;dragging=true;
+      list.getAnimations().forEach(a=>a.cancel());
+    },{passive:true});
+    list.addEventListener("touchmove",e=>{
+      if(!dragging||reduced)return;
+      const dx=e.touches[0].clientX-startX,dy=e.touches[0].clientY-startY;
+      if(Math.abs(dy)>Math.abs(dx))return;
+      const atStart=list.scrollLeft<=0,atEnd=list.scrollLeft>=list.scrollWidth-list.clientWidth-1;
+      if((atStart&&dx>0)||(atEnd&&dx<0)){
+        const pull=Math.sign(dx)*Math.min(46,Math.abs(dx)*.32);
+        list.style.transform="translateX("+pull+"px)";
+      }else list.style.transform="";
+    },{passive:true});
+    const release=()=>{
+      if(!dragging)return;dragging=false;
+      if(!list.style.transform)return;
+      const from=list.style.transform;list.style.transform="";
+      if(!reduced)list.animate([{transform:from},{transform:"none"}],{duration:460,easing:spring});
+    };
+    list.addEventListener("touchend",release,{passive:true});
+    list.addEventListener("touchcancel",release,{passive:true});
+  });
+
+  /* Seção atual destacada na barra (indicador acompanha a rolagem). */
+  const navLinks=[...document.querySelectorAll(".section-nav a")];
+  if(navLinks.length&&"IntersectionObserver"in window){
+    const byId=new Map(navLinks.map(a=>[a.getAttribute("href").slice(1),a]));
+    const spy=new IntersectionObserver(entries=>{
+      entries.forEach(en=>{
+        if(!en.isIntersecting)return;
+        navLinks.forEach(a=>a.classList.toggle("cg-current",a===byId.get(en.target.id)));
+        const link=byId.get(en.target.id),nav=link?.closest(".section-nav");
+        if(link&&nav)nav.scrollTo({left:link.offsetLeft-nav.clientWidth/2+link.offsetWidth/2,behavior:reduced?"auto":"smooth"});
+      });
+    },{rootMargin:"-18% 0px -68% 0px"});
+    byId.forEach((a,id)=>{const sec=document.getElementById(id);if(sec)spy.observe(sec)});
+  }
+
+  /* Pulsar para confirmar nas ações principais. */
+  document.addEventListener("click",e=>{
+    const btn=e.target.closest(".btn.primary,#btnAddInstallment,#btnAddSigner,#btnSaveEditedText,.cg-owner-btn");
+    if(!btn||reduced)return;
+    btn.classList.remove("cg-pulse");void btn.offsetWidth;btn.classList.add("cg-pulse");
+    setTimeout(()=>btn.classList.remove("cg-pulse"),1200);
+  });
+
+  /* Ícone do tema desfoca antes de virar outro. */
+  document.addEventListener("click",e=>{
+    const t=e.target.closest(".theme-toggle");
+    if(!t||reduced)return;
+    t.classList.add("cg-morph");
+    setTimeout(()=>t.classList.remove("cg-morph"),190);
+  },true);
+
+  /* Swipe horizontal em parcela/signatário revela o Remover;
+   * vertical rola a página sempre (touch-action:pan-y no CSS). */
+  document.addEventListener("pointerdown",e=>{
+    const row=e.target.closest(".installment,.signer-extra");
+    if(!row||e.target.closest("input,select,textarea,button"))return;
+    const x0=e.clientX,y0=e.clientY;let dx=0,locked=false;
+    const move=ev=>{
+      dx=ev.clientX-x0;const dy=ev.clientY-y0;
+      if(!locked&&Math.abs(dx)>14&&Math.abs(dx)>Math.abs(dy)*1.6)locked=true;
+      if(!locked)return;
+      const pull=Math.max(-84,Math.min(0,dx*.55));
+      row.style.transform="translateX("+pull+"px)";
+      row.classList.toggle("cg-swiped",pull<-34);
+    };
+    const up=()=>{
+      removeEventListener("pointermove",move);removeEventListener("pointerup",up);
+      const from=row.style.transform;row.style.transform="";
+      if(from&&!reduced)row.animate([{transform:from},{transform:"none"}],{duration:420,easing:spring});
+      if(!row.classList.contains("cg-swiped"))return;
+      setTimeout(()=>row.classList.remove("cg-swiped"),1600);
+    };
+    addEventListener("pointermove",move,{passive:true});
+    addEventListener("pointerup",up,{passive:true});
   });
 })();

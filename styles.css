@@ -67,3 +67,151 @@ html[data-theme="dark"] .cg-owner-btn{background:var(--theme-surface-2,#2e3036);
 .installment-header{margin-top:0}
 @media(max-width:600px){.section-nav{margin:0 -2px 10px}.installment-title{flex-wrap:wrap;gap:6px}.installment-balance{margin-left:0}}
 @media print{.section-nav{display:none!important}}
+
+/* ===== UI/UX CG (2026-12-18): mesmos pontos do BI/BL, identidade 60/30/10
+ * creme dominando, navy na estrutura, dourado só no destaque.
+ * Só transform/opacity/filter — leve no celular. ===== */
+:root{
+  --cg-spring:cubic-bezier(.22,1.36,.36,1);
+  --cg-ease:cubic-bezier(.22,.9,.28,1);
+  --cg-shadow:0 1px 2px rgba(23,50,79,.05),0 4px 14px rgba(23,50,79,.06),0 14px 34px rgba(23,50,79,.07);
+  --cg-shadow-lg:0 2px 4px rgba(23,50,79,.07),0 10px 26px rgba(23,50,79,.10),0 26px 56px rgba(23,50,79,.13);
+}
+html[data-theme="dark"]{
+  --cg-shadow:0 1px 2px rgba(0,0,0,.35),0 4px 14px rgba(0,0,0,.30),0 14px 34px rgba(0,0,0,.34);
+  --cg-shadow-lg:0 2px 4px rgba(0,0,0,.4),0 10px 26px rgba(0,0,0,.38),0 26px 56px rgba(0,0,0,.42);
+}
+html{scroll-behavior:smooth}
+body{-webkit-tap-highlight-color:transparent}
+
+/* Entrada suave, uma vez, depois estático */
+@keyframes cg-rise{from{opacity:0;transform:translateY(14px) scale(.992)}to{opacity:1;transform:none}}
+.app>.topbar,.app>.section-nav,.app>.owner-panel,.app>#contratoForm>.card,.app>#contratoForm>.bottom{animation:cg-rise .55s var(--cg-ease) both}
+.app>.section-nav{animation-delay:.05s}.app>.owner-panel{animation-delay:.1s}
+.app>#contratoForm>.card:nth-of-type(1){animation-delay:.08s}
+.app>#contratoForm>.card:nth-of-type(2){animation-delay:.13s}
+.app>#contratoForm>.card:nth-of-type(3){animation-delay:.18s}
+.app>#contratoForm>.card:nth-of-type(4){animation-delay:.23s}
+.app>#contratoForm>.card:nth-of-type(5){animation-delay:.28s}
+.app>#contratoForm>.card:nth-of-type(6){animation-delay:.33s}
+.app>#contratoForm>.card:nth-of-type(7){animation-delay:.38s}
+body.cg-start #contratoForm>.card{animation:none}
+
+/* Cartões: sombra em camadas, raio coerente */
+body .card{border-radius:16px;box-shadow:var(--cg-shadow);transition:box-shadow .25s var(--cg-ease)}
+body .card:focus-within{box-shadow:var(--cg-shadow-lg)}
+body .card-title{border-radius:16px 16px 0 0}
+body .bank-card,body .installment,body .signer-extra{border-radius:14px;box-shadow:0 1px 2px rgba(23,50,79,.04),0 6px 18px rgba(23,50,79,.05)}
+@keyframes cg-pop{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+body .installment,body .signer-extra{animation:cg-pop .38s var(--cg-spring) both;touch-action:pan-y;will-change:transform}
+body .installment.cg-swiped,body .signer-extra.cg-swiped{border-color:var(--theme-red,#b52332)}
+body .installment.cg-swiped .remove,body .signer-extra.cg-swiped [data-extra-remove]{transform:scale(1.06)}
+
+/* Seções recolhíveis (Hick: menos coisa aberta de uma vez, sem esconder função) */
+body .card-title.cg-collapsible{cursor:pointer;user-select:none;min-height:52px}
+.cg-chevron{flex:0 0 auto;width:34px;height:34px;display:grid;place-items:center;border-radius:50%;border:1px solid var(--theme-line,var(--line));background:var(--theme-surface,#fffefa);color:var(--theme-muted,var(--muted));font-size:15px;line-height:1;transition:transform .34s var(--cg-spring),filter .18s,background .2s}
+.card.cg-collapsed .cg-chevron{transform:rotate(-90deg);filter:blur(.4px)}
+.card-title.cg-collapsible:active .cg-chevron{transform:scale(.9)}
+.card.cg-collapsed .cg-chevron:active{transform:rotate(-90deg) scale(.9)}
+body .card-body{overflow:hidden}
+
+/* Fitts: alvos de toque maiores; ação principal perto do polegar */
+body .btn{min-height:48px;padding:12px 18px;border-radius:12px;transition:transform .16s var(--cg-spring),background .18s,box-shadow .18s,filter .18s}
+body .btn.primary{box-shadow:0 2px 6px rgba(23,50,79,.18),0 10px 24px rgba(23,50,79,.16)}
+body .btn.primary:hover{background:var(--theme-navy,#17324f);filter:brightness(1.14)}
+body .btn:active{transform:scale(.965,.94)}
+body .btn:focus-visible,body .pill:focus-visible,body .owner-card:focus-visible,body .section-nav a:focus-visible{outline:2px solid var(--theme-gold,#b49350);outline-offset:2px}
+body .remove{min-height:40px;padding:8px 13px;border-radius:9px;transition:transform .16s var(--cg-spring),background .18s}
+body .remove:active{transform:scale(.94)}
+body .bottom{position:sticky;bottom:10px;z-index:30;border:1px solid var(--theme-line,var(--line));border-radius:16px;padding:12px;box-shadow:var(--cg-shadow-lg);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+body .bottom .actions{display:flex;gap:8px;width:100%}
+body .bottom .btn{flex:1}
+body .bottom .btn.primary{flex:1.35}
+
+/* Campos: foco claro, sem pulo */
+body .field input,body .field select,body .field textarea{min-height:48px;border-radius:11px;transition:border-color .18s,box-shadow .18s,background .18s}
+body .field input:focus,body .field select:focus,body .field textarea:focus{border-color:var(--theme-gold,#b49350);box-shadow:0 0 0 3px color-mix(in srgb,var(--theme-gold,#b49350) 26%,transparent)}
+body .owner-search{min-height:48px;transition:border-color .18s,box-shadow .18s}
+body .owner-search:focus{outline:none;border-color:var(--theme-gold,#b49350);box-shadow:0 0 0 3px color-mix(in srgb,var(--theme-gold,#b49350) 26%,transparent)}
+
+/* Pílulas com glide (indicador desliza até a tocada) + squash */
+body .toggle-row{position:relative;gap:6px;padding:4px;border:1px solid var(--theme-line,var(--line));border-radius:999px;background:var(--theme-surface-2,var(--soft));width:fit-content;max-width:100%}
+body .pill{position:relative;z-index:1;min-height:44px;padding:10px 16px;border-color:transparent;background:transparent;transition:color .2s,transform .16s var(--cg-spring),filter .18s}
+body .pill:active{transform:scale(.94,.9)}
+.cg-pill-glide{position:absolute;z-index:0;top:4px;left:0;height:calc(100% - 8px);border-radius:999px;background:var(--theme-surface,#fffefa);border:1px solid var(--theme-gold,#b49350);box-shadow:0 1px 3px rgba(23,50,79,.10),0 6px 16px rgba(23,50,79,.10);transition:transform .42s var(--cg-spring),width .42s var(--cg-spring);pointer-events:none}
+body .toggle-row.cg-glide .pill.active{background:transparent;border-color:transparent;color:var(--theme-navy,#17324f)}
+html[data-theme="dark"] body .toggle-row.cg-glide .pill.active{color:var(--theme-text)}
+html[data-theme="dark"] .cg-pill-glide{background:#41434a}
+
+/* Navegação por seções: elástica, indicador desliza, seção atual destacada */
+body .section-nav{overscroll-behavior-x:contain;scroll-snap-type:x proximity;padding:8px 2px 10px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 18px,#000 calc(100% - 18px),transparent);mask-image:linear-gradient(90deg,transparent,#000 18px,#000 calc(100% - 18px),transparent)}
+body .section-nav a{display:inline-flex;align-items:center;min-height:44px;scroll-snap-align:start;transition:transform .16s var(--cg-spring),background .2s,color .2s,border-color .2s;box-shadow:0 1px 3px rgba(23,50,79,.06)}
+body .section-nav a:active{transform:scale(.94)}
+body .section-nav a.cg-current{background:var(--theme-navy,#17324f);border-color:var(--theme-navy,#17324f);color:#fff}
+html[data-theme="dark"] body .section-nav a.cg-current{background:var(--theme-gold,#d2b46b);border-color:var(--theme-gold,#d2b46b);color:#222326}
+
+/* Cartões de proprietário: elástico nas pontas, expansão a partir do toque */
+body .owner-cards{overscroll-behavior-x:contain;scroll-snap-type:x proximity;-webkit-mask-image:linear-gradient(90deg,transparent,#000 16px,#000 calc(100% - 16px),transparent);mask-image:linear-gradient(90deg,transparent,#000 16px,#000 calc(100% - 16px),transparent);touch-action:pan-x pan-y}
+body .owner-card{min-height:132px;box-shadow:0 1px 2px rgba(23,50,79,.05),0 8px 22px rgba(23,50,79,.06);transition:transform .3s var(--cg-spring),border-color .18s,box-shadow .22s}
+body .owner-card:active{transform:scale(.95)}
+body .owner-card.selected{border-color:var(--theme-gold,#b49350);box-shadow:0 0 0 2px color-mix(in srgb,var(--theme-gold,#b49350) 40%,transparent),var(--cg-shadow)}
+body .owner-avatar{transition:transform .3s var(--cg-spring),filter .2s}
+body .owner-card:active .owner-avatar{transform:scale(.9);filter:blur(.6px)}
+
+/* Esqueleto leve enquanto os nomes carregam */
+.cg-skel{flex:0 0 128px;min-height:132px;border:1.5px solid var(--theme-line,var(--line));border-radius:16px;background:var(--theme-surface,#fffefa);display:flex;flex-direction:column;align-items:center;gap:10px;padding:18px 10px 14px}
+.cg-skel i{display:block;border-radius:50%;width:64px;height:64px;background:var(--theme-surface-2,var(--soft))}
+.cg-skel b{display:block;width:72%;height:12px;border-radius:6px;background:var(--theme-surface-2,var(--soft))}
+.cg-skel small{display:block;width:48%;height:10px;border-radius:5px;background:var(--theme-surface-2,var(--soft))}
+@keyframes cg-shimmer{from{opacity:.55}to{opacity:1}}
+.cg-skel i,.cg-skel b,.cg-skel small{animation:cg-shimmer .9s ease-in-out infinite alternate}
+
+/* Popup/modal: fundo escurece, nasce do botão tocado, toque fora fecha */
+@keyframes cg-fade{from{opacity:0}to{opacity:1}}
+@keyframes cg-modal-in{from{opacity:0;transform:translateY(16px) scale(.94)}to{opacity:1;transform:none}}
+body .cg-overlay{background:rgba(16,24,34,.58);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);animation:cg-fade .22s var(--cg-ease) both}
+body .cg-modal{border-radius:18px;box-shadow:var(--cg-shadow-lg);transform-origin:var(--cg-ox,50%) var(--cg-oy,0%);animation:cg-modal-in .42s var(--cg-spring) both}
+body .cg-owner-btn{min-height:50px;border-radius:12px;transition:transform .16s var(--cg-spring),border-color .18s}
+body .cg-owner-btn:active{transform:scale(.97)}
+#cgLoginOverlay{animation:cg-fade .25s var(--cg-ease) both}
+#cgLoginForm{animation:cg-modal-in .45s var(--cg-spring) both;box-shadow:var(--cg-shadow-lg)!important}
+#cgLoginForm input{min-height:50px;border-radius:11px!important}
+#cgLoginForm button{min-height:50px;border-radius:12px!important;transition:transform .16s var(--cg-spring)}
+#cgLoginForm button:active{transform:scale(.97)}
+
+/* Ícone desfoca antes de virar outro (tema, chevron) */
+body .theme-toggle{transition:opacity .18s,transform .2s var(--cg-spring),filter .18s}
+body .theme-toggle.cg-morph{filter:blur(3px);opacity:.45;transform:scale(.92)}
+body .theme-toggle:active{transform:scale(.94)}
+
+/* Pulsar para confirmar */
+@keyframes cg-pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--theme-gold,#b49350) 55%,transparent)}100%{box-shadow:0 0 0 16px transparent}}
+.cg-pulse{animation:cg-pulse .55s var(--cg-ease) 2}
+
+/* Switches: squash ao trocar */
+#unifiedSettingsPage .usp-switch span:before{transition:transform .34s var(--cg-spring),background .2s}
+#unifiedSettingsPage .usp-switch:active span:before{transform:scaleX(1.25)}
+#unifiedSettingsPage .usp-switch input:checked+span{background:var(--theme-navy,#17324f)}
+#unifiedSettingsPage .usp-switch:active input:checked+span:before{transform:translateX(19px) scaleX(1.25)}
+
+/* Resumo/valores: destaque dourado discreto */
+body .summary{border-radius:14px}
+body .summary strong{transition:transform .2s var(--cg-spring)}
+body .chip{transition:background .25s,color .25s,transform .25s var(--cg-spring)}
+
+@media(max-width:600px){
+  body .bottom{bottom:8px}
+  body .toggle-row{width:100%}
+  body .toggle-row .pill{flex:1}
+  body .owner-card{flex-basis:124px}
+}
+@media print{
+  .cg-chevron,.cg-skel{display:none!important}
+  body .bottom{position:static;box-shadow:none;backdrop-filter:none}
+  .app>.topbar,.app>.owner-panel,.app>#contratoForm>.card{animation:none}
+}
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{animation-duration:.001s!important;animation-iteration-count:1!important;transition-duration:.001s!important}
+  .cg-skel i,.cg-skel b,.cg-skel small{animation:none}
+}
