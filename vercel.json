@@ -1,0 +1,1 @@
+{"rewrites":[{"destination":"/api/favicon-png?size=32","source":"/favicon-32.png"},{"destination":"/api/favicon-png?size=180","source":"/apple-touch-icon.png"},{"destination":"/api/favicon-png?size=192","source":"/icon-192.png"},{"destination":"/api/favicon-png?size=512","source":"/icon-512.png"}]}
