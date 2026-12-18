@@ -2043,3 +2043,487 @@ const CG_ELASTIC_MATH=(()=>{
     const btn=document.querySelector(".cg-toast button");if(btn)btn.hidden=true;
   });
 })();
+
+/* ===== Calendário grande + guardião de modais focais =====
+ * Intercepta todo input[type=date] (check-in/check-out viram período
+ * com chips e faixa; data do contrato e parcelas são individuais) e
+ * abre um calendário grande no lugar do seletor nativo. Grava com
+ * input+change, então diárias, validações e rascunho seguem valendo.
+ * O min do check-out não trava a escolha nova: o calendário ignora
+ * min/max e a faixa é sempre normalizada (invertidas são trocadas).
+ *
+ * O guardião dá trava de rolagem (contador compartilhado com o
+ * calendário, destrava sempre), foco que entra e volta, Esc só no
+ * modal do topo e Tab preso dentro: salvar locador (.cg-overlay) e
+ * Privacidade/Termos fecham no Esc; o login ganha foco inicial e Tab
+ * preso, mas Esc/fora NÃO fecham; menu/configurações ganham foco e
+ * Tab mantendo o Esc deles. */
+(function () {
+  "use strict";
+
+  var lockCount = 0;
+  function lockScroll() {
+    lockCount += 1;
+    document.body.style.overflow = "hidden";
+  }
+  function unlockScroll() {
+    lockCount = Math.max(0, lockCount - 1);
+    if (lockCount === 0) document.body.style.overflow = "";
+  }
+
+  var calendarOpen = false;
+  var suppressFocusUntil = 0;
+
+  var MONTHS = [
+    "janeiro", "fevereiro", "março", "abril", "maio", "junho",
+    "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
+  ];
+  var DOW = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+
+  function pad(n) { return String(n).padStart(2, "0"); }
+  function toISO(y, m, d) { return y + "-" + pad(m + 1) + "-" + pad(d); }
+  function parseISO(v) {
+    var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v || "");
+    if (!match) return null;
+    return { y: Number(match[1]), m: Number(match[2]) - 1, d: Number(match[3]) };
+  }
+  function todayISO() {
+    var t = new Date();
+    return toISO(t.getFullYear(), t.getMonth(), t.getDate());
+  }
+  function fmtBR(v) {
+    var p = parseISO(v);
+    return p ? pad(p.d) + "/" + pad(p.m + 1) + "/" + p.y : "—";
+  }
+  function shiftISO(v, days) {
+    var p = parseISO(v) || parseISO(todayISO());
+    var dt = new Date(p.y, p.m, p.d + days);
+    return toISO(dt.getFullYear(), dt.getMonth(), dt.getDate());
+  }
+  function writeValue(input, value) {
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  function labelOf(input) {
+    if (input.id) {
+      var lab = document.querySelector('label[for="' + input.id + '"]');
+      if (lab && lab.textContent.trim()) return lab.textContent.trim();
+    }
+    var field = input.closest(".field");
+    var inner = field && field.querySelector("label");
+    if (inner && inner.textContent.trim()) return inner.textContent.trim();
+    return input.getAttribute("aria-label") || "Data";
+  }
+
+  /* ---------- Calendário ---------- */
+  var state = null;
+  var backdrop = null;
+  var panel = null;
+  var els = {};
+  var touchStart = null;
+
+  function build() {
+    backdrop = document.createElement("div");
+    backdrop.className = "cg-date-backdrop";
+    backdrop.innerHTML =
+      '<div class="cg-date-panel" role="dialog" aria-modal="true" tabindex="-1">' +
+      '<div class="cg-date-head"><strong class="cg-date-title"></strong>' +
+      '<button type="button" class="cg-date-x" aria-label="Fechar calendário">×</button></div>' +
+      '<div class="cg-date-chips" role="group" aria-label="Período">' +
+      '<button type="button" class="cg-date-chip" data-end="start"><small>Check-in</small><span></span></button>' +
+      '<span class="cg-date-arrow" aria-hidden="true">→</span>' +
+      '<button type="button" class="cg-date-chip" data-end="end"><small>Check-out</small><span></span></button></div>' +
+      '<div class="cg-date-nav">' +
+      '<button type="button" class="cg-date-nav-btn" data-dir="-1" aria-label="Mês anterior">‹</button>' +
+      '<strong class="cg-date-month"></strong>' +
+      '<button type="button" class="cg-date-nav-btn" data-dir="1" aria-label="Próximo mês">›</button></div>' +
+      '<div class="cg-date-dow" aria-hidden="true">' +
+      DOW.map(function (d) { return "<span>" + d + "</span>"; }).join("") +
+      "</div>" +
+      '<div class="cg-date-grid"></div>' +
+      '<div class="cg-date-actions">' +
+      '<button type="button" class="cg-date-btn ghost" data-act="clear">Limpar</button>' +
+      '<button type="button" class="cg-date-btn ghost" data-act="cancel">Cancelar</button>' +
+      '<button type="button" class="cg-date-btn primary" data-act="save">Pronto</button>' +
+      "</div></div>";
+    panel = backdrop.querySelector(".cg-date-panel");
+    els = {
+      title: backdrop.querySelector(".cg-date-title"),
+      chips: backdrop.querySelector(".cg-date-chips"),
+      chipStart: backdrop.querySelector('[data-end="start"]'),
+      chipEnd: backdrop.querySelector('[data-end="end"]'),
+      month: backdrop.querySelector(".cg-date-month"),
+      grid: backdrop.querySelector(".cg-date-grid"),
+    };
+    backdrop.addEventListener("click", function (e) {
+      if (e.target === backdrop) close("cancel");
+    });
+    panel.addEventListener("click", function (e) {
+      var day = e.target.closest(".cg-date-day");
+      if (day) { pick(day.dataset.iso); return; }
+      var chip = e.target.closest(".cg-date-chip");
+      if (chip && state) { state.active = chip.dataset.end; render(); return; }
+      var nav = e.target.closest(".cg-date-nav-btn");
+      if (nav) { moveMonth(Number(nav.dataset.dir)); return; }
+      if (e.target.closest(".cg-date-x")) { close("cancel"); return; }
+      var act = e.target.closest("[data-act]");
+      if (act) close(act.dataset.act);
+    });
+    panel.addEventListener("mousedown", function (e) {
+      if (e.target.closest(".cg-date-day")) e.preventDefault();
+    });
+    panel.addEventListener("touchstart", function (e) {
+      var t = e.touches[0];
+      touchStart = { x: t.clientX, y: t.clientY };
+    }, { passive: true });
+    panel.addEventListener("touchend", function (e) {
+      if (!touchStart) return;
+      var t = e.changedTouches[0];
+      var dx = t.clientX - touchStart.x;
+      var dy = t.clientY - touchStart.y;
+      touchStart = null;
+      if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        moveMonth(dx < 0 ? 1 : -1);
+      }
+    }, { passive: true });
+  }
+
+  function render() {
+    if (!state) return;
+    els.title.textContent = state.title;
+    panel.setAttribute("aria-label", state.title);
+    els.chips.style.display = state.endInput ? "" : "none";
+    if (state.endInput) {
+      els.chipStart.classList.toggle("is-active", state.active === "start");
+      els.chipEnd.classList.toggle("is-active", state.active === "end");
+      els.chipStart.querySelector("span").textContent = fmtBR(state.selStart);
+      els.chipEnd.querySelector("span").textContent = fmtBR(state.selEnd);
+    }
+    els.month.textContent = MONTHS[state.viewM] + " de " + state.viewY;
+    var first = new Date(state.viewY, state.viewM, 1);
+    var start = new Date(state.viewY, state.viewM, 1 - first.getDay());
+    var today = todayISO();
+    var html = "";
+    for (var i = 0; i < 42; i += 1) {
+      var dt = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+      var iso = toISO(dt.getFullYear(), dt.getMonth(), dt.getDate());
+      var isStart = iso === state.selStart;
+      var isEnd = !!state.endInput && iso === state.selEnd;
+      var inRange = !!state.endInput && !!state.selStart && !!state.selEnd &&
+        iso > state.selStart && iso < state.selEnd;
+      var cls = "cg-date-day" +
+        (dt.getMonth() === state.viewM ? "" : " is-out") +
+        (iso === today ? " is-today" : "") +
+        (isStart || isEnd ? " is-endpoint" : "") +
+        (inRange ? " is-range" : "") +
+        (iso === state.cursor ? " is-cursor" : "");
+      html += '<button type="button" tabindex="-1" class="' + cls +
+        '" data-iso="' + iso + '" aria-label="' + fmtBR(iso) +
+        '" aria-pressed="' + (isStart || isEnd) + '"><span>' + dt.getDate() +
+        "</span>" + (iso === today ? "<small>hoje</small>" : "") + "</button>";
+    }
+    els.grid.innerHTML = html;
+  }
+
+  function moveMonth(dir) {
+    if (!state) return;
+    var dt = new Date(state.viewY, state.viewM + dir, 1);
+    state.viewY = dt.getFullYear();
+    state.viewM = dt.getMonth();
+    render();
+  }
+
+  function pick(day) {
+    if (!state) return;
+    var p = parseISO(day);
+    state.cursor = day;
+    state.viewY = p.y;
+    state.viewM = p.m;
+    if (!state.endInput) {
+      state.selStart = day;
+    } else if (state.active === "start") {
+      if (state.selEnd && day === state.selEnd) {
+        /* Mesmo dia recomeça a seleção. */
+        state.selStart = day; state.selEnd = ""; state.active = "end";
+      } else if (state.selEnd && day > state.selEnd) {
+        /* Pontas invertidas são trocadas. */
+        state.selStart = state.selEnd; state.selEnd = day; state.active = "end";
+      } else {
+        state.selStart = day;
+        state.active = state.selEnd ? "start" : "end";
+      }
+    } else if (state.selStart && day === state.selStart) {
+      state.selStart = day; state.selEnd = ""; state.active = "end";
+    } else if (state.selStart && day < state.selStart) {
+      state.selEnd = state.selStart; state.selStart = day; state.active = "end";
+    } else {
+      state.selEnd = day;
+      state.active = state.selStart ? "end" : "start";
+    }
+    render();
+  }
+
+  function open(input) {
+    if (calendarOpen || input.disabled || input.readOnly) return;
+    var checkin = document.getElementById("checkin");
+    var checkout = document.getElementById("checkout");
+    var pair = (input === checkin || input === checkout) && checkin && checkout;
+    var startInput = pair ? checkin : input;
+    var endInput = pair ? checkout : null;
+    var anchor = parseISO(input.value) || parseISO(startInput.value) ||
+      (endInput ? parseISO(endInput.value) : null) || parseISO(todayISO());
+    if (!backdrop) build();
+    state = {
+      origin: input,
+      startInput: startInput,
+      endInput: endInput,
+      active: pair && input === checkout ? "end" : "start",
+      selStart: startInput.value || "",
+      selEnd: endInput ? endInput.value || "" : "",
+      viewY: anchor.y,
+      viewM: anchor.m,
+      cursor: input.value || todayISO(),
+      title: pair ? "Período" : labelOf(input),
+    };
+    calendarOpen = true;
+    lockScroll();
+    render();
+    document.body.appendChild(backdrop);
+    panel.focus({ preventScroll: true });
+  }
+
+  function close(mode) {
+    if (!state) return;
+    var current = state;
+    state = null;
+    if (mode === "save" || mode === "clear") {
+      var startValue = mode === "save" ? current.selStart : "";
+      var endValue = mode === "save" ? current.selEnd : "";
+      /* Check-out primeiro: o min dele não trava a escolha nova. */
+      if (current.endInput) writeValue(current.endInput, endValue);
+      writeValue(current.startInput, startValue);
+    }
+    calendarOpen = false;
+    unlockScroll();
+    if (backdrop && backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+    suppressFocusUntil = Date.now() + 500;
+    if (current.origin.isConnected) {
+      current.origin.focus({ preventScroll: true });
+    }
+  }
+
+  function dateInputOf(e) {
+    var t = e.target;
+    var input = t && t.closest ? t.closest('input[type="date"]') : null;
+    return input && !input.disabled && !input.readOnly ? input : null;
+  }
+
+  document.addEventListener("mousedown", function (e) {
+    if (dateInputOf(e)) e.preventDefault();
+  }, true);
+  document.addEventListener("click", function (e) {
+    var input = dateInputOf(e);
+    if (!input) return;
+    e.preventDefault();
+    e.stopPropagation();
+    open(input);
+  }, true);
+  document.addEventListener("focusin", function (e) {
+    var input = dateInputOf(e);
+    if (!input || Date.now() < suppressFocusUntil) return;
+    open(input);
+  }, true);
+
+  var FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),' +
+    'select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+  function focusablesIn(root) {
+    return Array.from(root.querySelectorAll(FOCUSABLE)).filter(function (el) {
+      if (el.getClientRects().length === 0) return false;
+      if (el.checkVisibility) {
+        return el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+      }
+      return true;
+    });
+  }
+  function trapTab(e, root) {
+    var focusables = focusablesIn(root);
+    if (!focusables.length) {
+      e.preventDefault();
+      root.focus({ preventScroll: true });
+      return;
+    }
+    var first = focusables[0];
+    var last = focusables[focusables.length - 1];
+    var current = document.activeElement;
+    if (e.shiftKey && (current === first || !root.contains(current))) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (current === last || !root.contains(current))) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+
+  document.addEventListener("keydown", function (e) {
+    if (state) {
+      if (e.key === "Escape") {
+        /* Só o calendário fecha; nada embaixo recebe o Esc. */
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        close("cancel");
+        return;
+      }
+      if (e.key === "Tab") { trapTab(e, panel); return; }
+      var move = function (days) {
+        e.preventDefault();
+        state.cursor = shiftISO(state.cursor, days);
+        var p = parseISO(state.cursor);
+        state.viewY = p.y;
+        state.viewM = p.m;
+        render();
+      };
+      if (e.key === "ArrowLeft") move(-1);
+      else if (e.key === "ArrowRight") move(1);
+      else if (e.key === "ArrowUp") move(-7);
+      else if (e.key === "ArrowDown") move(7);
+      else if (e.key === "PageUp") { e.preventDefault(); moveMonth(-1); }
+      else if (e.key === "PageDown") { e.preventDefault(); moveMonth(1); }
+      else if ((e.key === "Enter" || e.key === " ") &&
+        !(e.target.closest && e.target.closest("button"))) {
+        e.preventDefault();
+        pick(state.cursor);
+      }
+      return;
+    }
+    var input = dateInputOf(e);
+    if (input && (e.key === "Enter" || e.key === " ")) {
+      e.preventDefault();
+      open(input);
+    }
+  }, true);
+
+  /* ---------- Guardião de modais ---------- */
+  var tracked = new Map();
+
+  function rootsNow() {
+    var list = [];
+    document.querySelectorAll(".cg-overlay").forEach(function (root) {
+      list.push({
+        root: root,
+        panel: root.querySelector(".cg-modal") || root,
+        esc: function () { root.click(); },
+      });
+    });
+    document.querySelectorAll(".bronca-legal-modal").forEach(function (root) {
+      list.push({
+        root: root,
+        panel: root.querySelector(".bronca-legal-panel") || root,
+        esc: function () {
+          var btn = root.querySelector(".bronca-legal-close");
+          if (btn) btn.click(); else root.remove();
+        },
+      });
+    });
+    var login = document.getElementById("cgLoginOverlay");
+    if (login) {
+      list.push({
+        root: login,
+        panel: login.querySelector(".bronca-card") || login,
+        esc: null, /* Login não fecha no Esc nem fora. */
+      });
+    }
+    var drawer = document.getElementById("unifiedSettingsDrawer");
+    if (drawer && drawer.classList.contains("open")) {
+      list.push({ root: drawer, panel: drawer, esc: null });
+    }
+    var settings = document.getElementById("unifiedSettingsPage");
+    if (settings && !settings.hidden) {
+      list.push({ root: settings, panel: settings, esc: null });
+    }
+    return list;
+  }
+
+  function topEntry() {
+    var best = null;
+    var bestZ = -Infinity;
+    tracked.forEach(function (info, root) {
+      if (!root.isConnected) return;
+      var z = parseInt(window.getComputedStyle(root).zIndex, 10) || 0;
+      if (z >= bestZ) { bestZ = z; best = { root: root, info: info }; }
+    });
+    return best;
+  }
+
+  function scan() {
+    var current = rootsNow();
+    var currentRoots = new Set(current.map(function (item) { return item.root; }));
+    current.forEach(function (item) {
+      if (tracked.has(item.root)) return;
+      tracked.set(item.root, {
+        panel: item.panel,
+        prev: document.activeElement,
+        esc: item.esc,
+      });
+      lockScroll();
+      if (!item.panel.hasAttribute("tabindex")) {
+        item.panel.setAttribute("tabindex", "-1");
+      }
+      item.panel.focus({ preventScroll: true });
+    });
+    Array.from(tracked.entries()).forEach(function (entry) {
+      var root = entry[0];
+      var info = entry[1];
+      if (currentRoots.has(root) && root.isConnected) return;
+      tracked.delete(root);
+      unlockScroll();
+      var prev = info.prev;
+      var drawer = document.getElementById("unifiedSettingsDrawer");
+      var settings = document.getElementById("unifiedSettingsPage");
+      var prevUsable = prev && prev.isConnected && prev !== document.body &&
+        !(drawer && !drawer.classList.contains("open") && drawer.contains(prev)) &&
+        !(settings && settings.hidden && settings.contains(prev));
+      if (prevUsable) {
+        prev.focus({ preventScroll: true });
+      } else {
+        var top = topEntry();
+        if (top) top.info.panel.focus({ preventScroll: true });
+        else {
+          var brand = document.querySelector(".settings-brand-trigger");
+          if (brand && prev && prev !== document.body) {
+            brand.focus({ preventScroll: true });
+          }
+        }
+      }
+    });
+    /* Reafirma a trava se outro código mexeu no overflow do body. */
+    if (lockCount > 0 && document.body.style.overflow !== "hidden") {
+      document.body.style.overflow = "hidden";
+    }
+  }
+
+  document.addEventListener("keydown", function (e) {
+    if (calendarOpen || e.defaultPrevented) return;
+    var top = topEntry();
+    if (!top) return;
+    if (e.key === "Escape") {
+      /* Menu/configurações mantêm o Esc deles; login não fecha. */
+      if (!top.info.esc) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      top.info.esc();
+      return;
+    }
+    if (e.key === "Tab") trapTab(e, top.info.panel);
+  }, true);
+
+  scan();
+  new MutationObserver(scan).observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ["class", "hidden"],
+  });
+})();
