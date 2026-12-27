@@ -1509,6 +1509,44 @@ async function cgVerifyAccess(user,accessToken){
     setInterval(renew,10*60*1000);
     return;
   }
+  /* Vindo do ADM do BancoImob (Contratos → Abrir no CG): passe de uso
+   * único troca por sessão aqui, sem pedir senha de novo. O passe sai
+   * da URL na hora; o ?contrato=<slug> fica para carregar preenchido. */
+  const ssoPass=new URLSearchParams(location.search).get("sso");
+  if(ssoPass){
+    const cleanParams=new URLSearchParams(location.search);
+    cleanParams.delete("sso");
+    history.replaceState(null,"",location.pathname+(cleanParams.toString()?"?"+cleanParams.toString():""));
+    const blocker=document.createElement("div");
+    blocker.className="bronca-login";
+    blocker.style.cssText="position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center";
+    blocker.innerHTML='<div class="bronca-card"><p class="bronca-sub" style="margin:0">Conferindo seu acesso…</p></div>';
+    document.body.appendChild(blocker);document.body.style.overflow="hidden";
+    (async()=>{
+      try{
+        const r=await fetch(CG_SUPABASE_URL+"/auth/v1/verify",{
+          method:"POST",
+          headers:{apikey:CG_SUPABASE_KEY,"Content-Type":"application/json"},
+          body:JSON.stringify({type:"magiclink",token_hash:ssoPass})
+        });
+        const data=await r.json().catch(()=>({}));
+        const accessToken=data.access_token||"";
+        const user=data.user||null;
+        if(!r.ok||!accessToken||!user?.id)throw new Error("passe inválido");
+        if(!await cgVerifyAccess(user,accessToken)){
+          sessionStorage.setItem("cgLoginFeedback","Esta conta não tem acesso ao Contract Generator. O acesso é só para a equipe e corretores cadastrados pelo administrador.");
+          location.reload();return;
+        }
+        window.__cgAuth={email:user.email||"",accessToken};
+        blocker.remove();document.body.style.overflow="";
+        window.cgLoadOwnerNames?.({accessToken});
+      }catch(e){
+        sessionStorage.setItem("cgLoginFeedback","Esse passe de entrada expirou. Entre com e-mail e senha.");
+        location.reload();
+      }
+    })();
+    return;
+  }
   /* Volta do OAuth do Google: sessão vem no hash. Valida no Supabase
      e aplica a trava antes de liberar a página; token sai da URL. */
   const hashParams=new URLSearchParams(location.hash.replace(/^#/,""));
@@ -2918,8 +2956,10 @@ const CG_ELASTIC_MATH=(()=>{
       box.innerHTML=pages.length?pages.map(page=>{
         const url=pageUrl(page.slug);
         const when=page.updated_at?new Date(page.updated_at).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}):"";
+        const pastaLabel={pendente:"Pendente no CG",fechado:"📁 Fechado",cancelado:"📁 Cancelado"}[page.pasta]||"Pendente no CG";
         return '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:9px 12px;border:1px solid var(--theme-line);border-radius:10px;margin-top:8px">'
           +'<b>'+esc(page.titulo||"Contrato")+'</b>'
+          +'<span>'+esc(pastaLabel)+'</span>'
           +(when?'<span>atualizado '+esc(when)+'</span>':'')
           +'<span style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap">'
           +'<a class="btn secondary" href="'+esc(url)+'">Abrir</a>'
