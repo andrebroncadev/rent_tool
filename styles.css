@@ -387,3 +387,8 @@ html[data-theme="dark"] .cg-date-day.is-endpoint small{color:#1a1a1a}
   .cg-date-backdrop,.cg-date-panel,body #cgLoginOverlay .bronca-card{animation:none}
   .cg-date-day:active,.cg-date-nav-btn:active,.cg-date-x:active{transform:none}
 }
+
+/* Signatários Clicksign: evidências com alvo de toque confortável */
+.signer-evidences label{min-height:40px;cursor:pointer}
+.signer-evidences input[type="checkbox"]{width:20px;height:20px;flex:0 0 auto;cursor:pointer}
+.signer-evidences input[type="checkbox"]:disabled{cursor:not-allowed;opacity:.45}

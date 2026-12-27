@@ -23,6 +23,26 @@ function applyBrokerPreset(code){
 }
 
 function d(s){return(s||"").replace(/\D/g,"")}
+/* Teleporte: a página pula direto (sem deslizar) até o campo que está
+ * impedindo de gerar/enviar, foca nele e destaca por alguns segundos. */
+function cgTeleportTo(el){
+  if(!el)return;
+  const card=el.closest?.(".card.cg-collapsed");
+  if(card){
+    card.classList.remove("cg-collapsed");
+    const body=card.querySelector(".card-body");if(body)body.style.display="";
+    card.querySelector(".card-title")?.setAttribute("aria-expanded","true");
+  }
+  const root=document.documentElement,prevBehavior=root.style.scrollBehavior;
+  root.style.scrollBehavior="auto";
+  el.scrollIntoView({behavior:"instant",block:"center"});
+  root.style.scrollBehavior=prevBehavior;
+  const prevOutline=el.style.outline,prevOffset=el.style.outlineOffset;
+  el.style.outline="3px solid #b52332";el.style.outlineOffset="2px";
+  setTimeout(()=>{el.style.outline=prevOutline;el.style.outlineOffset=prevOffset},3500);
+  try{el.focus({preventScroll:true})}catch(e){try{el.focus()}catch(_){}}
+}
+window.cgTeleportTo=cgTeleportTo;
 function v(i){const e=$(i);return e?(e.value||"").trim():""}
 // Lê valores monetários digitados no padrão brasileiro, com ou sem prefixo R$.
 function moneyNumber(value){const raw=String(value??"").trim().replace(/[^0-9,.-]/g,"");if(!raw)return 0;const normalized=raw.includes(",")?raw.replace(/\./g,"").replace(",","."):raw;const n=Number(normalized);return Number.isFinite(n)?n:0}
@@ -296,16 +316,18 @@ async function pdf(previewOnly=false){
   const ro=moneyValue("reservationOwnerValue")||0,rb=moneyValue("reservationBrokerValue")||0;
   const installments=[...document.querySelectorAll(".installment")];
   paragraph(doc,"VALOR: ","R$ "+numText(total)+" ("+moneyWords(total)+")",s,{boldAll:true});
-  if(ro)richText(doc,"Reserva: ",[
-    {text:"a) R$ "+numText(ro)+" ("+moneyWords(ro)+")",bold:true},
-    {text:" pagos na data de assinatura deste contrato na conta do locador ",bold:false},
-    ...bankRuns("owner"),{text:".",bold:false}
-  ],s);
-  if(rb)richText(doc,"",[
-    {text:"b) R$ "+numText(rb)+" ("+moneyWords(rb)+")",bold:true},
-    {text:" pagos na data de assinatura deste contrato na conta da imobiliária, mediante depósito, transferência bancária ou PIX para a conta ",bold:false},
-    ...bankRuns("broker"),{text:".",bold:false}
-  ],s);
+  /* Depósito a) é o menor dos dois — geralmente o da imobiliária. */
+  const reservaDepositos=[
+    ...(ro?[{valor:ro,quem:"locador",bank:"owner",texto:" pagos na data de assinatura deste contrato na conta do locador "}]:[]),
+    ...(rb?[{valor:rb,quem:"imobiliária",bank:"broker",texto:" pagos na data de assinatura deste contrato na conta da imobiliária, mediante depósito, transferência bancária ou PIX para a conta "}]:[])
+  ].sort((a,b)=>a.valor-b.valor||(a.quem==="imobiliária"?-1:1));
+  reservaDepositos.forEach((dep,i)=>{
+    richText(doc,i===0?"Reserva: ":"",[
+      {text:(i===0?"a) ":"b) ")+"R$ "+numText(dep.valor)+" ("+moneyWords(dep.valor)+")",bold:true},
+      {text:dep.texto,bold:false},
+      ...bankRuns(dep.bank),{text:".",bold:false}
+    ],s);
+  });
 installments.forEach((x,i)=>{
     const pv=+(x.querySelector(".pvalue").value)||0;
     const pd=x.querySelector(".pdate").value;
@@ -378,10 +400,17 @@ async function saveDocx(){
     {text:moneyText(clean),bold:true},{text:" que será depositada junto com o valor da reserva do imóvel.",bold:false}
   ]));
   children.push(docxParagraph(D,"VALOR: ",[{text:"R$ "+numText(total)+" ("+moneyWords(total)+")",bold:true}]));
-  if(ro)children.push(docxParagraph(D,"Reserva: ",[{text:"a) R$ "+numText(ro)+" ("+moneyWords(ro)+")",bold:true},{text:" pagos na data de assinatura deste contrato na conta do locador ",bold:false},...bankRuns("owner"),{text:".",bold:false}]));
-  if(rb)children.push(docxParagraph(D,"",[...[
-    {text:"b) R$ "+numText(rb)+" ("+moneyWords(rb)+")",bold:true},{text:" pagos na data de assinatura deste contrato na conta da imobiliária, mediante depósito, transferência bancária ou PIX para a conta ",bold:false},...bankRuns("broker"),{text:".",bold:false}
-  ]]));
+  /* Depósito a) é o menor dos dois — geralmente o da imobiliária. */
+  const reservaDepositosDocx=[
+    ...(ro?[{valor:ro,quem:"locador",bank:"owner",texto:" pagos na data de assinatura deste contrato na conta do locador "}]:[]),
+    ...(rb?[{valor:rb,quem:"imobiliária",bank:"broker",texto:" pagos na data de assinatura deste contrato na conta da imobiliária, mediante depósito, transferência bancária ou PIX para a conta "}]:[])
+  ].sort((a,b)=>a.valor-b.valor||(a.quem==="imobiliária"?-1:1));
+  reservaDepositosDocx.forEach((dep,i)=>{
+    children.push(docxParagraph(D,i===0?"Reserva: ":"",[
+      {text:(i===0?"a) ":"b) ")+"R$ "+numText(dep.valor)+" ("+moneyWords(dep.valor)+")",bold:true},
+      {text:dep.texto,bold:false},...bankRuns(dep.bank),{text:".",bold:false}
+    ]));
+  });
   installments.forEach((x,i)=>{
     const pv=+(x.querySelector(".pvalue").value)||0,pd=x.querySelector(".pdate").value,target=x.querySelector(".ptarget").value;
     const who=target==="broker"?"conta do corretor":"conta do locador";
@@ -508,7 +537,10 @@ async function saveOwnerAndRun(run,opts){
   if(window.__cgGenerating)return;
   window.__cgGenerating=true;
   document.dispatchEvent(new CustomEvent("cg-generate-start"));
-  try{await saveOwnerAndRunInner(run,opts)}
+  try{
+    await saveOwnerAndRunInner(run,opts);
+    if(!(opts&&opts.preview)&&window.cgSaveContractPage)window.cgSaveContractPage();
+  }
   finally{window.__cgGenerating=false;document.dispatchEvent(new CustomEvent("cg-generate-end"))}
 }
 async function saveOwnerAndRunInner(run,opts){
@@ -620,43 +652,6 @@ async function initBancoImobHandoff(){
 }
 initBancoImobHandoff();
 
-/* Revisão guiada: vai até Valores e para para a conferência manual. */
-(function autoReviewScroll(){
-  let frame=0,cancelled=false;
-  const events=["wheel","touchstart","pointerdown","keydown"];
-  const cancel=()=>{
-    if(cancelled)return;
-    cancelled=true;
-    if(frame)cancelAnimationFrame(frame);
-    events.forEach(type=>window.removeEventListener(type,cancel,true));
-  };
-  events.forEach(type=>window.addEventListener(type,cancel,{capture:true,passive:true}));
-  function start(){
-    if(cancelled||window.matchMedia("(prefers-reduced-motion: reduce)").matches)return;
-    const target=document.querySelector("#rentValue");
-    if(!target)return;
-    const startY=window.scrollY;
-    const targetY=Math.max(startY,target.getBoundingClientRect().top+window.scrollY-140);
-    const distance=targetY-startY;
-    if(distance<=0)return;
-    const duration=Math.min(22000,Math.max(7000,distance*18));
-    const begin=performance.now();
-    const step=now=>{
-      if(cancelled)return;
-      const progress=Math.min(1,(now-begin)/duration);
-      const eased=progress<0.5?2*progress*progress:1-Math.pow(-2*progress+2,2)/2;
-      window.scrollTo(0,Math.round(startY+distance*eased));
-      if(progress<1)frame=requestAnimationFrame(step);
-      else events.forEach(type=>window.removeEventListener(type,cancel,true));
-    };
-    frame=requestAnimationFrame(step);
-  }
-  const schedule=()=>setTimeout(start,1800);
-  if(document.readyState==="complete")schedule();
-  else window.addEventListener("load",schedule,{once:true});
-})();
-
-
 /* ===== Painel de proprietários + rascunho + conferência =====
  * Cartões de proprietário (bonequinho + nome embaixo): tocar preenche o
  * locador e os dados bancários dele. "Criar em branco" zera o contrato.
@@ -712,7 +707,7 @@ initBancoImobHandoff();
     });
   }
   function showContract(){document.body.classList.remove("cg-start")}
-  function setVal(id,value){const el=$(id);if(el)el.value=value||""}
+  function setVal(id,value){const el=$(id);if(!el)return;if(el.type==="checkbox"||el.type==="radio")el.checked=Boolean(value);else el.value=value||""}
   function applyOwner(owner){
     const p=owner.details||{};
     const pj=String(p.kind||"").toLowerCase()==="pj";
@@ -730,7 +725,7 @@ initBancoImobHandoff();
     setVal("ownerAgency",p.agency);if(p.accountType)setVal("ownerAccountType",p.accountType);
     setVal("ownerAccount",p.account);setVal("ownerPix",p.pix);
     selectedOwner=owner.name;renderCards();updateProgress();saveDraft();showContract();
-    document.querySelector("#sec-locador")?.scrollIntoView({behavior:"smooth",block:"start"});
+    cgTeleportTo(document.querySelector("#sec-locador"));
   }
   function blankContract(){
     if(!confirm("Criar um contrato em branco? Todos os campos preenchidos serão apagados."))return;
@@ -738,12 +733,13 @@ initBancoImobHandoff();
       if(el.type==="checkbox"||el.type==="radio")el.checked=false;else el.value="";
     });
     document.querySelectorAll(".installment").forEach(x=>x.remove());seq=0;window.cgHideUndo?.();
+    if($("cautionValue")){$("cautionValue").value="5000";formatMoneyField($("cautionValue"))}
     document.querySelector('[data-owner-type="pf"]')?.click();
     selectedOwner="";
     try{localStorage.removeItem(DRAFT_KEY)}catch(e){}
     const note=$("draftNote");if(note)note.textContent="";
     money();dates();updateInstallmentBalances();renderCards();updateProgress();showContract();
-    document.querySelector("#sec-clausulas")?.scrollIntoView({behavior:"smooth",block:"start"});
+    cgTeleportTo(document.querySelector("#sec-clausulas"));
   }
   /* Conferência rápida: o que já está pronto e o que falta. */
   function checks(){
@@ -769,7 +765,9 @@ initBancoImobHandoff();
   let draftTimer=null;
   function collectDraft(){
     const fields={};
-    document.querySelectorAll("#contratoForm input[id],#contratoForm select[id],#contratoForm textarea[id]").forEach(el=>{fields[el.id]=el.value});
+    document.querySelectorAll("#contratoForm input[id],#contratoForm select[id],#contratoForm textarea[id]").forEach(el=>{
+      fields[el.id]=(el.type==="checkbox"||el.type==="radio")?el.checked:el.value;
+    });
     const installments=[...document.querySelectorAll(".installment")].map(x=>({
       date:x.querySelector(".pdate")?.value||"",value:x.querySelector(".pvalue")?.value||"",target:x.querySelector(".ptarget")?.value||"owner"
     }));
@@ -827,6 +825,8 @@ initBancoImobHandoff();
     const missing=checks().filter(([,ok])=>!ok).map(([label])=>label);
     if(missing.length&&!confirm("Ainda falta conferir: "+missing.join(", ")+".\n\nGerar o contrato mesmo assim?")){
       e.stopImmediatePropagation();e.preventDefault();
+      const alvo={Locador:"ownerPfName",Imóvel:"propertyStreet",Datas:"checkin",Valores:"rentValue","Pagamento fecha":"rentValue",Locatário:"tenantName"}[missing[0]];
+      cgTeleportTo($(alvo)||document.querySelector("#sec-clausulas"));
     }
   },true);
   renderCards();
@@ -857,145 +857,195 @@ initBancoImobHandoff();
   })();
 })();
 
-/* ===== Assinatura Clicksign: contatos por parte + signatários extras =====
- * Locador, locatário e imobiliária têm, nas suas próprias seções, o canal
- * de assinatura (E-mail ou WhatsApp, com formatação) e o tipo de
- * assinatura (pré-preenchido, editável). A seção 6 mostra quem vai
- * assinar no Clicksign e permite adicionar signatários (testemunha,
- * cônjuge etc.) — nenhuma testemunha de início. */
+/* ===== Assinatura Clicksign: signatários do jeito que o Clicksign faz =====
+ * Cada signatário (locador, locatário, imobiliária e extras) tem nome,
+ * e-mail E telefone, "assinar como" (qualificação), autenticação
+ * (token e-mail/WhatsApp/SMS, Pix ou certificado), evidências extras
+ * (manuscrita, selfie, documento oficial, selfie dinâmica, biometria
+ * facial, localização), pode-recusar e ordem na fila: mesmo número
+ * assina junto, número maior só assina depois que o grupo anterior
+ * terminar. Tudo 1 = sem fila, todo mundo junto. */
 (function clicksignSigners(){
-  const TYPES=[["lessor","Locador"],["lessee","Locatário"],["broker","Corretor / imobiliária"],["witness","Testemunha"]];
-  const typeOptions=sel=>TYPES.map(([v,l])=>'<option value="'+v+'"'+(v===sel?" selected":"")+">"+l+"</option>").join("");
-  const contactBlock=(prefix,type)=>`
+  const TYPES=[
+    ["lessor","Locador"],["lessee","Locatário"],["real_estate_broker","Corretor de imóveis"],
+    ["broker","Corretor / imobiliária"],["witness","Testemunha"],["party","Parte"],
+    ["intervening","Interveniente"],["consenting_intervenor","Interveniente anuente"],
+    ["consenting","Anuente"],["guarantor","Fiador"],["guarantor_spouse","Cônjuge do fiador"],
+    ["surety","Avalista"],["owner","Proprietário(a)"],["legal_representative","Representante legal"],
+    ["attorney","Procurador"],["approve","Assinar para aprovar"],["receipt","Acusar recebimento"],
+    ["sign","Apenas assinar"],["contractor","Contratante"],["contractee","Contratada"]
+  ];
+  const AUTHS=[
+    ["email","Token por e-mail"],["whatsapp","Token por WhatsApp"],["sms","Token por SMS"],
+    ["pix","Pix (CPF obrigatório)"],["icp_brasil","Certificado digital ICP-Brasil"]
+  ];
+  const EVIDENCES=[
+    ["handwritten","Handwritten","Assinatura manuscrita (desenhar)"],
+    ["selfie","Selfie","Selfie"],
+    ["official_document","OfficialDocument","Documento oficial (foto)"],
+    ["liveness","Liveness","Selfie dinâmica"],
+    ["facial_biometrics","FacialBiometrics","Biometria facial"],
+    ["location","Location","Exigir localização"]
+  ];
+  const typeLabel=t=>(TYPES.find(([v])=>v===t)||[])[1]||t;
+  const authLabel=a=>(AUTHS.find(([v])=>v===a)||[])[1]||a;
+  window.cgSignerTypeLabel=typeLabel;
+  window.cgSignerAuthLabel=authLabel;
+  const options=(list,sel)=>list.map(([v,l])=>'<option value="'+v+'"'+(v===sel?" selected":"")+">"+l+"</option>").join("");
+  function signerBlock(prefix,values){
+    const s=values||{};
+    const ev=s.evidences||{};
+    return `
     <div class="signer-contact" data-signer-block="${prefix}">
-      <div class="toggle-row no-print" role="group" aria-label="Canal de assinatura">
-        <button class="pill active" type="button" data-channel="email">E-mail</button>
-        <button class="pill" type="button" data-channel="whatsapp">WhatsApp</button>
-      </div>
+      <p class="hint" style="margin:12px 0 6px"><b>Assinatura no Clicksign</b></p>
       <div class="grid">
-        <div class="field c6"><label for="${prefix}SignContact">Assinatura no Clicksign — <span data-channel-label>e-mail</span></label>
-          <input id="${prefix}SignContact" type="email" placeholder="nome@email.com" autocomplete="email" inputmode="email">
-          <div class="status" data-contact-status></div></div>
-        <div class="field c4"><label for="${prefix}SignType">Tipo de assinatura</label>
-          <select id="${prefix}SignType">${typeOptions(type)}</select></div>
+        <div class="field c6"><label for="${prefix}SignEmail">E-mail do signatário</label>
+          <input id="${prefix}SignEmail" data-optional="1" type="email" placeholder="nome@email.com" autocomplete="email" inputmode="email" value="${esc(s.email||"")}">
+          <div class="status" data-email-status></div></div>
+        <div class="field c6"><label for="${prefix}SignPhone">Telefone / WhatsApp</label>
+          <input id="${prefix}SignPhone" data-optional="1" type="tel" placeholder="(12) 98888-8888" autocomplete="tel" inputmode="tel" value="${esc(s.phone||"")}">
+          <div class="status" data-phone-status></div></div>
+        <div class="field c4"><label for="${prefix}SignType">Assinar como</label>
+          <select id="${prefix}SignType" data-optional="1">${options(TYPES,s.type||"witness")}</select></div>
+        <div class="field c4"><label for="${prefix}SignAuth">Autenticação</label>
+          <select id="${prefix}SignAuth" data-optional="1">${options(AUTHS,s.auth||"email")}</select></div>
+        <div class="field c4"><label for="${prefix}SignGroup">Ordem na fila</label>
+          <input id="${prefix}SignGroup" data-optional="1" type="number" min="1" max="20" step="1" inputmode="numeric" value="${esc(s.group||1)}">
+          <div class="status">Mesmo número assina junto; maior só depois do grupo anterior. Tudo 1 = sem fila.</div></div>
+      </div>
+      <div class="signer-evidences" style="display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:8px">
+        ${EVIDENCES.map(([key,suffix,label])=>'<label style="display:flex;gap:6px;align-items:center;font-size:.92rem"><input type="checkbox" data-optional="1" id="'+prefix+"SignEv"+suffix+'" data-evidence="'+key+'"'+(ev[key]?" checked":"")+"> "+label+"</label>").join("")}
+        <label style="display:flex;gap:6px;align-items:center;font-size:.92rem"><input type="checkbox" data-optional="1" id="${prefix}SignRefusable"${s.refusable?" checked":""}> Pode recusar a assinatura</label>
       </div>
     </div>`;
+  }
   function mount(sectionSelector,prefix,type){
     const sec=document.querySelector(sectionSelector+" .card-body");
     if(!sec||document.querySelector('[data-signer-block="'+prefix+'"]'))return;
-    sec.insertAdjacentHTML("beforeend",contactBlock(prefix,type));
+    sec.insertAdjacentHTML("beforeend",signerBlock(prefix,{type}));
   }
   mount("#sec-locador","owner","lessor");
   mount("#sec-locatario","tenant","lessee");
-  /* Imobiliária: nome de quem assina + contato, junto aos dados bancários dela. */
   const brokerCard=[...document.querySelectorAll("#sec-valores .bank-card")][1];
   if(brokerCard&&!document.querySelector('[data-signer-block="broker"]')){
     brokerCard.insertAdjacentHTML("beforeend",
-      '<div class="field" style="margin-top:10px"><label>Quem assina pela imobiliária</label><input id="brokerSignName" placeholder="Nome do corretor"></div>'
-      +contactBlock("broker","broker"));
+      '<div class="grid" style="margin-top:10px"><div class="field c6"><label for="brokerSignName">Quem assina pela imobiliária</label><input id="brokerSignName" data-optional="1" placeholder="Nome do corretor"></div>'
+      +'<div class="field c6"><label for="brokerSignCpf">CPF de quem assina (Pix/certificado)</label><input id="brokerSignCpf" data-optional="1" class="cpf" maxlength="14" inputmode="numeric"></div></div>'
+      +signerBlock("broker",{type:"broker"}));
+    $("brokerSignCpf").addEventListener("input",e=>{e.target.value=cpfMask(e.target.value)});
   }
-  /* Canal E-mail/WhatsApp com formatação e validação. */
-  function wireChannel(block){
-    const input=block.querySelector("input[id$='SignContact']"),label=block.querySelector("[data-channel-label]"),status=block.querySelector("[data-contact-status]");
-    if(!input)return;
-    const setChannel=channel=>{
-      block.dataset.channel=channel;
-      block.querySelectorAll("[data-channel]").forEach(b=>b.classList.toggle("active",b.dataset.channel===channel));
-      label.textContent=channel==="email"?"e-mail":"WhatsApp";
-      input.type=channel==="email"?"email":"tel";
-      input.placeholder=channel==="email"?"nome@email.com":"(12) 98888-8888";
-      input.autocomplete=channel==="email"?"email":"tel";
-      input.inputMode=channel==="email"?"email":"tel";
-      input.enterKeyHint="next";
-      validate();
-    };
+  function wireBlock(block){
+    const prefix=block.dataset.signerBlock;
+    const email=$(prefix+"SignEmail"),phone=$(prefix+"SignPhone"),auth=$(prefix+"SignAuth");
+    const emailStatus=block.querySelector("[data-email-status]"),phoneStatus=block.querySelector("[data-phone-status]");
     const validate=()=>{
-      const value=input.value.trim();let ok=true,msg="";
-      if(value){
-        if(block.dataset.channel==="whatsapp"){
-          const d=value.replace(/\D/g,"").slice(0,11);
-          input.value=d.length>6?"("+d.slice(0,2)+") "+d.slice(2,d.length>10?7:6)+"-"+d.slice(d.length>10?7:6):d.length>2?"("+d.slice(0,2)+") "+d.slice(2):d;
-          ok=d.length===10||d.length===11;msg=ok?"WhatsApp válido ✓":"Confira o WhatsApp com DDD";
-        }else{
-          ok=/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value);msg=ok?"E-mail válido ✓":"Confira o e-mail";
-        }
-      }
-      status.textContent=msg;status.style.color=ok?"var(--theme-green,#26734d)":"var(--theme-red,#b52332)";
-      input.setCustomValidity(value&&!ok?msg:"");
+      const ev=email.value.trim(),pv=phone.value.trim();
+      const emailOk=!ev||/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(ev);
+      emailStatus.textContent=ev?(emailOk?"E-mail válido ✓":"Confira o e-mail"):"";
+      emailStatus.style.color=emailOk?"var(--theme-green,#26734d)":"var(--theme-red,#b52332)";
+      const digits=pv.replace(/\D/g,"").slice(0,11);
+      if(pv)phone.value=digits.length>6?"("+digits.slice(0,2)+") "+digits.slice(2,digits.length>10?7:6)+"-"+digits.slice(digits.length>10?7:6):digits.length>2?"("+digits.slice(0,2)+") "+digits.slice(2):digits;
+      const phoneOk=!pv||digits.length===10||digits.length===11;
+      phoneStatus.textContent=pv?(phoneOk?"Telefone válido ✓":"Confira o telefone com DDD"):"";
+      phoneStatus.style.color=phoneOk?"var(--theme-green,#26734d)":"var(--theme-red,#b52332)";
     };
-    block.querySelectorAll("[data-channel]").forEach(b=>b.onclick=()=>{setChannel(b.dataset.channel);renderSummary()});
-    input.addEventListener("input",()=>{validate();renderSummary()});
-    block.querySelector("select")?.addEventListener("change",renderSummary);
-    setChannel(block.dataset.channel||"email");
+    const syncEvidences=()=>{
+      const facial=$(prefix+"SignEvFacialBiometrics");
+      ["Selfie","OfficialDocument","Liveness"].forEach(suffix=>{
+        const box=$(prefix+"SignEv"+suffix);
+        if(box&&facial&&facial.checked){box.checked=false;box.disabled=true}
+        else if(box)box.disabled=false;
+      });
+      if(auth&&auth.value==="icp_brasil"){
+        EVIDENCES.forEach(([key,suffix])=>{
+          const box=$(prefix+"SignEv"+suffix);
+          if(box&&key!=="location"){box.checked=false;box.disabled=true}
+        });
+      }
+    };
+    block.addEventListener("input",()=>{validate();syncEvidences();renderSummary()});
+    block.addEventListener("change",()=>{validate();syncEvidences();renderSummary()});
+    validate();syncEvidences();
   }
-  /* Seção 6: quem assina + adicionar signatário (nenhuma testemunha de início). */
-  const sec6=document.querySelector("#sec-assinatura .card-body");
+  /* Seção 7: quem assina + adicionar signatário (nenhuma testemunha de início). */
+  const sec7=document.querySelector("#sec-assinatura .card-body");
   let extras=[];
-  try{extras=JSON.parse(localStorage.getItem("cgExtraSignersV1")||"[]")||[]}catch(e){extras=[]}
-  if(sec6){
-    sec6.querySelectorAll(".field").forEach(f=>{
+  try{extras=JSON.parse(localStorage.getItem("cgExtraSignersV2")||"null")||null}catch(e){extras=null}
+  if(!extras){
+    /* Migra o formato antigo (canal único) sem perder quem já estava salvo. */
+    try{
+      extras=(JSON.parse(localStorage.getItem("cgExtraSignersV1")||"[]")||[]).map(s=>({
+        name:s.name||"",rg:s.rg||"",cpf:s.cpf||"",type:s.type||"witness",
+        email:s.channel==="whatsapp"?"":(s.contact||""),
+        phone:s.channel==="whatsapp"?(s.contact||""):"",
+        auth:s.channel==="whatsapp"?"whatsapp":"email",group:1,refusable:false,evidences:{}
+      }));
+    }catch(e){extras=[]}
+  }
+  if(sec7){
+    sec7.querySelectorAll(".field").forEach(f=>{
       if(f.querySelector("#w1Name,#w1Rg,#w1Cpf,#w2Name,#w2Rg,#w2Cpf"))f.style.display="none";
     });
-    sec6.insertAdjacentHTML("beforeend",`
+    sec7.insertAdjacentHTML("beforeend",`
       <h3 class="subhead">Quem assina no Clicksign</h3>
       <div id="signersSummary"></div>
       <div id="extraSigners"></div>
       <button type="button" class="btn secondary no-print" id="btnAddSigner" style="margin-top:12px">+ Adicionar signatário</button>
-      <p class="hint">Testemunha, cônjuge ou outra parte: adicione quantos precisar. Nenhuma testemunha vem de início.</p>`);
+      <p class="hint">Testemunha, cônjuge ou outra parte: adicione quantos precisar. Nenhuma testemunha vem de início. Na fila, quem está no grupo 2 só recebe o convite depois que o grupo 1 assinar, e assim por diante.</p>`);
+  }
+  function readBlock(prefix){
+    const evidences={};
+    EVIDENCES.forEach(([key,suffix])=>{evidences[key]=Boolean($(prefix+"SignEv"+suffix)?.checked)});
+    return {
+      email:v(prefix+"SignEmail"),phone:v(prefix+"SignPhone"),
+      type:$(prefix+"SignType")?.value||"witness",
+      auth:$(prefix+"SignAuth")?.value||"email",
+      group:Math.min(20,Math.max(1,Math.trunc(Number(v(prefix+"SignGroup"))||1))),
+      refusable:Boolean($(prefix+"SignRefusable")?.checked),
+      evidences
+    };
   }
   function extraHtml(s,i){
     return `<div class="signer-extra" data-extra="${i}" style="border:1px solid var(--theme-line);border-radius:12px;padding:12px;margin-top:12px">
       <div class="grid">
-        <div class="field c6"><label for="extra${i}Name">Nome do signatário</label><input id="extra${i}Name" data-extra-name value="${esc(s.name||"")}" placeholder="Nome completo" autocomplete="name"></div>
-        <div class="field c3"><label for="extra${i}Rg">RG</label><input id="extra${i}Rg" data-extra-rg value="${esc(s.rg||"")}"></div>
-        <div class="field c3"><label for="extra${i}Cpf">CPF</label><input id="extra${i}Cpf" data-extra-cpf class="cpf" maxlength="14" inputmode="numeric" value="${esc(s.cpf||"")}"></div>
+        <div class="field c6"><label for="extra${i}Name">Nome do signatário</label><input id="extra${i}Name" data-extra-name data-optional="1" value="${esc(s.name||"")}" placeholder="Nome completo" autocomplete="name"></div>
+        <div class="field c3"><label for="extra${i}Rg">RG</label><input id="extra${i}Rg" data-extra-rg data-optional="1" value="${esc(s.rg||"")}"></div>
+        <div class="field c3"><label for="extra${i}Cpf">CPF</label><input id="extra${i}Cpf" data-extra-cpf data-optional="1" class="cpf" maxlength="14" inputmode="numeric" value="${esc(s.cpf||"")}"></div>
       </div>
-      <div class="signer-contact" data-signer-block="extra${i}" data-channel="${s.channel||"email"}">
-        <div class="toggle-row no-print" role="group" aria-label="Canal de assinatura">
-          <button class="pill" type="button" data-channel="email">E-mail</button>
-          <button class="pill" type="button" data-channel="whatsapp">WhatsApp</button>
-        </div>
-        <div class="grid">
-          <div class="field c6"><label for="extra${i}SignContact">Assinatura no Clicksign — <span data-channel-label>e-mail</span></label>
-            <input id="extra${i}SignContact" value="${esc(s.contact||"")}">
-            <div class="status" data-contact-status></div></div>
-          <div class="field c4"><label for="extra${i}SignType">Tipo de assinatura</label>
-            <select id="extra${i}SignType">${typeOptions(s.type||"witness")}</select></div>
-        </div>
-      </div>
+      ${signerBlock("extra"+i,s)}
       <button type="button" class="btn secondary no-print" data-extra-remove aria-label="Remover signatário ${esc(s.name||"")}" style="margin-top:8px">Remover signatário</button>
     </div>`;
   }
   function collectExtras(){
-    extras=[...document.querySelectorAll("[data-extra]")].map(box=>({
+    extras=[...document.querySelectorAll("[data-extra]")].map((box,i)=>({
       name:box.querySelector("[data-extra-name]").value.trim(),
       rg:box.querySelector("[data-extra-rg]").value.trim(),
       cpf:box.querySelector("[data-extra-cpf]").value.trim(),
-      channel:box.querySelector("[data-signer-block]").dataset.channel||"email",
-      contact:box.querySelector("input[id$='SignContact']").value.trim(),
-      type:box.querySelector("select").value
+      ...readBlock("extra"+i)
     }));
-    try{localStorage.setItem("cgExtraSignersV1",JSON.stringify(extras))}catch(e){}
-    /* Mantém o PDF: as duas primeiras testemunhas preenchem w1/w2. */
+    try{localStorage.setItem("cgExtraSignersV2",JSON.stringify(extras))}catch(e){}
     const witnesses=extras.filter(s=>s.type==="witness");
     [["w1Name","w1Rg","w1Cpf",witnesses[0]],["w2Name","w2Rg","w2Cpf",witnesses[1]]].forEach(([n,r,c,w])=>{
       if($(n))$(n).value=w?.name||"";if($(r))$(r).value=w?.rg||"";if($(c))$(c).value=w?.cpf||"";
     });
+    return extras;
   }
   function renderExtras(){
     const box=$("extraSigners");if(!box)return;
     box.innerHTML=extras.map(extraHtml).join("");
-    box.querySelectorAll("[data-signer-block]").forEach(wireChannel);
+    box.querySelectorAll("[data-signer-block]").forEach(wireBlock);
     box.querySelectorAll("[data-extra]").forEach(el=>{
       el.addEventListener("input",()=>{collectExtras();renderSummary()});
-      el.querySelector("select").addEventListener("change",()=>{collectExtras();renderSummary()});
+      el.addEventListener("change",()=>{collectExtras();renderSummary()});
+      const cpf=el.querySelector("[data-extra-cpf]");
+      cpf?.addEventListener("input",()=>{cpf.value=cpfMask(cpf.value)});
       el.querySelector("[data-extra-remove]").onclick=()=>{
         collectExtras();
         const removedIndex=Number(el.dataset.extra);
         const removed={...(extras[removedIndex]||{})};
         const removedName=removed.name||"";
         extras.splice(removedIndex,1);
-        try{localStorage.setItem("cgExtraSignersV1",JSON.stringify(extras))}catch(e){}
+        try{localStorage.setItem("cgExtraSignersV2",JSON.stringify(extras))}catch(e){}
         renderExtras();collectExtras();renderSummary();
         if(window.cgShowUndo)window.cgShowUndo("Signatário removido"+(removedName?": "+removedName:""),()=>{
           collectExtras();
@@ -1005,43 +1055,94 @@ initBancoImobHandoff();
       };
     });
   }
-  function partySigner(prefix,name){
-    const block=document.querySelector('[data-signer-block="'+prefix+'"]');
-    if(!block)return null;
-    return {name:name||"",channel:block.dataset.channel||"email",
-      contact:($(prefix+"SignContact")?.value||"").trim(),
-      type:$(prefix+"SignType")?.value||"witness"};
+  function partySigner(prefix,name,documentation,cpfFieldId){
+    if(!document.querySelector('[data-signer-block="'+prefix+'"]'))return null;
+    return {name:name||"",documentation:documentation||"",...readBlock(prefix),
+      _ids:{email:prefix+"SignEmail",phone:prefix+"SignPhone",cpf:cpfFieldId||"",name:""}};
   }
   function allSigners(){
-    const ownerName=v("ownerPfName")||v("ownerName");
+    const ownerCpf=ownerType==="pj"?v("ownerCpf"):v("ownerPfCpf");
     return [
-      partySigner("owner",ownerName),
-      partySigner("tenant",v("tenantName")),
-      partySigner("broker",v("brokerSignName")),
-      ...extras.map(s=>({name:s.name,channel:s.channel,contact:s.contact,type:s.type}))
+      partySigner("owner",v("ownerPfName")||v("ownerName"),ownerCpf,ownerType==="pj"?"ownerCpf":"ownerPfCpf"),
+      partySigner("tenant",v("tenantName"),v("tenantCpf"),"tenantCpf"),
+      partySigner("broker",v("brokerSignName"),v("brokerSignCpf"),"brokerSignCpf"),
+      ...collectExtras().map((s,i)=>({name:s.name,documentation:s.cpf,email:s.email,phone:s.phone,
+        type:s.type,auth:s.auth,group:s.group,refusable:s.refusable,evidences:s.evidences,
+        _ids:{email:"extra"+i+"SignEmail",phone:"extra"+i+"SignPhone",cpf:"extra"+i+"Cpf",name:"extra"+i+"Name"}}))
     ].filter(Boolean);
   }
   window.cgClicksignSigners=allSigners;
+  window.cgExtraSigners=()=>collectExtras();
+  window.cgSetExtraSigners=list=>{
+    extras=Array.isArray(list)?list:[];
+    renderExtras();collectExtras();renderSummary();
+  };
+  /* O que impede este signatário de assinar do jeito escolhido
+   * (mesma regra do backend), com o campo para onde teleportar. */
+  window.cgSignerProblem=function(signer){
+    const ids=signer._ids||{};
+    if(!signer.name||signer.name.split(/\s+/).filter(Boolean).length<2){
+      return {message:"Informe nome e sobrenome de "+(signer.name||"cada signatário")+" (a Clicksign exige nome completo).",fieldId:ids.name||""};
+    }
+    if(signer.auth==="email"&&!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(signer.email||"")){
+      return {message:signer.name+": autenticação por e-mail precisa de um e-mail válido.",fieldId:ids.email};
+    }
+    const phoneDigits=(signer.phone||"").replace(/\D/g,"");
+    if((signer.auth==="whatsapp"||signer.auth==="sms")&&!(phoneDigits.length===10||phoneDigits.length===11)){
+      return {message:signer.name+": autenticação por "+(signer.auth==="sms"?"SMS":"WhatsApp")+" precisa de telefone com DDD.",fieldId:ids.phone};
+    }
+    if((signer.auth==="pix"||signer.auth==="icp_brasil")&&(signer.documentation||"").replace(/\D/g,"").length!==11){
+      return {message:signer.name+": autenticação por "+(signer.auth==="pix"?"Pix":"certificado digital")+" precisa do CPF do signatário.",fieldId:ids.cpf};
+    }
+    if(!signer.email&&!signer.phone){
+      return {message:signer.name+": informe e-mail ou telefone para receber o convite.",fieldId:ids.email};
+    }
+    return null;
+  };
+  function signerLine(s){
+    const ready=s.name&&(s.email||s.phone)&&!window.cgSignerProblem(s);
+    const contact=[s.email,s.phone].filter(Boolean).join(" · ")||"sem e-mail/telefone";
+    const ev=Object.entries(s.evidences||{}).filter(([,on])=>on).map(([k])=>(EVIDENCES.find(([key])=>key===k)||[])[2]||k);
+    return '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:9px 12px;border:1px solid var(--theme-line);border-radius:10px;margin-top:8px">'
+      +'<b>'+esc(s.name||"(sem nome)")+'</b>'
+      +'<span>'+esc(typeLabel(s.type))+'</span>'
+      +'<span>'+esc(authLabel(s.auth))+'</span>'
+      +(s.group>1?'<span>fila: grupo '+s.group+'</span>':'')
+      +(ev.length?'<span>+ '+esc(ev.join(", "))+'</span>':'')
+      +'<span>'+esc(contact)+'</span>'
+      +'<span style="margin-left:auto;color:'+(ready?"var(--theme-green,#26734d)":"var(--theme-red,#b52332)")+'">'+(ready?"pronto ✓":"falta nome/contato")+'</span></div>';
+  }
+  window.cgSignerLine=signerLine;
   function renderSummary(){
     const box=$("signersSummary");if(!box)return;
-    const label=t=>(TYPES.find(([v])=>v===t)||[])[1]||t;
-    box.innerHTML=allSigners().map(s=>{
-      const ready=s.name&&s.contact;
-      return '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:9px 12px;border:1px solid var(--theme-line);border-radius:10px;margin-top:8px">'
-        +'<b>'+esc(s.name||"(sem nome)")+'</b>'
-        +'<span>'+esc(label(s.type))+'</span>'
-        +'<span>'+(s.channel==="whatsapp"?"WhatsApp":"E-mail")+': '+esc(s.contact||"não informado")+'</span>'
-        +'<span style="margin-left:auto;color:'+(ready?"var(--theme-green,#26734d)":"var(--theme-red,#b52332)")+'">'+(ready?"pronto ✓":"falta nome/contato")+'</span></div>';
-    }).join("");
+    box.innerHTML=allSigners().map(signerLine).join("");
   }
-  document.querySelectorAll("#sec-locador [data-signer-block],#sec-locatario [data-signer-block],#sec-valores [data-signer-block]").forEach(wireChannel);
-  ["ownerPfName","ownerName","tenantName","brokerSignName"].forEach(id=>$(id)?.addEventListener("input",renderSummary));
+  window.cgRenderSignersSummary=renderSummary;
+  document.querySelectorAll("#sec-locador [data-signer-block],#sec-locatario [data-signer-block],#sec-valores [data-signer-block]").forEach(wireBlock);
+  ["ownerPfName","ownerName","tenantName","brokerSignName","ownerPfCpf","ownerCpf","tenantCpf"].forEach(id=>$(id)?.addEventListener("input",renderSummary));
   $("btnAddSigner")?.addEventListener("click",()=>{
-    collectExtras();extras.push({name:"",rg:"",cpf:"",channel:"email",contact:"",type:"witness"});
+    collectExtras();
+    extras.push({name:"",rg:"",cpf:"",email:"",phone:"",type:"witness",auth:"email",group:1,refusable:false,evidences:{}});
     renderExtras();collectExtras();renderSummary();
     document.querySelector("[data-extra]:last-child [data-extra-name]")?.focus();
   });
-  renderExtras();collectExtras();renderSummary();
+  renderExtras();collectExtras();
+  /* Os blocos de signatário nascem depois da restauração do rascunho:
+   * reaplica os valores salvos nos campos que acabaram de aparecer. */
+  try{
+    const draft=JSON.parse(localStorage.getItem("cgDraftV1")||"null");
+    if(draft&&draft.fields){
+      document.querySelectorAll("[data-signer-block] input[id],[data-signer-block] select[id],#brokerSignName,#brokerSignCpf").forEach(el=>{
+        if(!(el.id in draft.fields))return;
+        if(el.type==="checkbox")el.checked=Boolean(draft.fields[el.id]);
+        else el.value=draft.fields[el.id];
+      });
+      document.querySelectorAll("[data-signer-block]").forEach(block=>{
+        block.dispatchEvent(new Event("change",{bubbles:true}));
+      });
+    }
+  }catch(e){}
+  renderSummary();
 })();
 
 /* ===== Resumo final: signatários + prévia do documento ===== */
@@ -1057,26 +1158,21 @@ initBancoImobHandoff();
         <h3 class="subhead" style="margin-top:18px">Prévia do documento</h3>
         <p class="hint">Veja como o contrato vai sair antes de gerar o PDF ou enviar para assinatura.</p>
         <button type="button" class="btn secondary" id="btnFinalPreview">Atualizar prévia</button>
-        <button type="button" class="btn primary" id="btnSendClicksign" style="margin-left:8px">Enviar para assinatura</button>
+        <button type="button" class="btn primary" id="btnDraftClicksign" style="margin-left:8px">Enviar para aprovação no Clicksign</button>
+        <button type="button" class="btn secondary" id="btnSendClicksign" style="margin-left:8px">Enviar direto para assinatura</button>
+        <p class="hint" style="margin-top:8px">Na <b>aprovação</b>, o contrato sobe como rascunho no Clicksign e <b>ninguém recebe nada</b>: você confere lá, altera signatários ou o arquivo se precisar, e só então ativa o envio. No <b>direto</b>, os signatários recebem o convite na hora (respeitando a fila).</p>
         <div id="clicksignResult" style="margin-top:10px"></div>
         <div id="finalPreviewBox" style="margin-top:12px"></div>
       </div>
     </section>`);
-  const TYPES={lessor:"Locador",lessee:"Locatário",broker:"Corretor / imobiliária",witness:"Testemunha"};
   function render(){
     const box=$("finalSigners");if(!box)return;
     const signers=window.cgClicksignSigners?window.cgClicksignSigners():[];
-    box.innerHTML=signers.length?signers.map(s=>{
-      const ready=s.name&&s.contact;
-      return '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:9px 12px;border:1px solid var(--theme-line);border-radius:10px;margin-top:8px">'
-        +'<b>'+esc(s.name||"(sem nome)")+'</b><span>'+esc(TYPES[s.type]||s.type)+'</span>'
-        +'<span>'+(s.channel==="whatsapp"?"WhatsApp":"E-mail")+': '+esc(s.contact||"não informado")+'</span>'
-        +'<span style="margin-left:auto;color:'+(ready?"var(--theme-green,#26734d)":"var(--theme-red,#b52332)")+'">'+(ready?"pronto para assinar ✓":"falta nome/contato")+'</span></div>';
-    }).join(""):'<p class="hint">Nenhum signatário ainda.</p>';
+    box.innerHTML=signers.length&&window.cgSignerLine?signers.map(window.cgSignerLine).join(""):'<p class="hint">Nenhum signatário ainda.</p>';
   }
   document.querySelector("#contratoForm")?.addEventListener("input",render);
   document.querySelector("#contratoForm")?.addEventListener("change",render);
-  document.addEventListener("click",e=>{if(e.target.closest("[data-channel],[data-extra-remove],#btnAddSigner"))setTimeout(render,50)});
+  document.addEventListener("click",e=>{if(e.target.closest("[data-extra-remove],#btnAddSigner"))setTimeout(render,50)});
   let previewUrl=null;
   $("btnFinalPreview").onclick=async()=>{
     const btn=$("btnFinalPreview"),box=$("finalPreviewBox");
@@ -1095,15 +1191,39 @@ initBancoImobHandoff();
 })();
 
 
-/* Enviar para assinatura na Clicksign (token fica no backend do BancoImob). */
+/* Enviar para a Clicksign (token fica no backend do BancoImob).
+ * Dois caminhos: aprovação (rascunho no Clicksign, ninguém recebe
+ * nada até o admin conferir/alterar e ativar lá) ou direto
+ * (signatários recebem o convite, respeitando a fila). */
 (function sendClicksign(){
-  const btn=$("btnSendClicksign");if(!btn)return;
-  btn.onclick=async()=>{
-    const signers=(window.cgClicksignSigners?window.cgClicksignSigners():[]).filter(s=>s.name&&s.contact);
+  async function send(mode,btn){
     const box=$("clicksignResult");
-    if(!signers.length){box.innerHTML='<p class="hint">Preencha nome e e-mail/WhatsApp de pelo menos um signatário.</p>';return}
-    if(!confirm("Enviar o contrato para assinatura na Clicksign?\n\n"+signers.map(s=>"- "+s.name+" ("+(s.channel==="whatsapp"?"WhatsApp":"e-mail")+": "+s.contact+")").join("\n")))return;
-    btn.disabled=true;btn.textContent="Enviando para a Clicksign…";
+    const all=(window.cgClicksignSigners?window.cgClicksignSigners():[]);
+    const signers=all.filter(s=>s.name&&(s.email||s.phone));
+    if(!signers.length){
+      box.innerHTML='<p class="hint">Preencha nome e e-mail/telefone de pelo menos um signatário.</p>';
+      const first=all[0];
+      cgTeleportTo($(first?._ids?.email||"ownerSignEmail"));
+      return;
+    }
+    for(const signer of signers){
+      const problem=window.cgSignerProblem?window.cgSignerProblem(signer):null;
+      if(problem){
+        box.innerHTML='<p class="hint" style="color:var(--theme-red,#b52332)">'+esc(problem.message)+'</p>';
+        cgTeleportTo($(problem.fieldId)||$(signer._ids?.email));
+        return;
+      }
+    }
+    const fila=signers.some(s=>s.group>1);
+    const lista=signers.map(s=>"- "+s.name+" ("+(window.cgSignerTypeLabel?window.cgSignerTypeLabel(s.type):s.type)
+      +", "+(window.cgSignerAuthLabel?window.cgSignerAuthLabel(s.auth):s.auth)
+      +(fila?", fila grupo "+s.group:"")+"): "+[s.email,s.phone].filter(Boolean).join(" · ")).join("\n");
+    const pergunta=mode==="draft"
+      ? "Subir o contrato como RASCUNHO no Clicksign para sua aprovação?\n\nNinguém recebe nada agora. Lá você confere, altera signatários ou o arquivo se precisar, e ativa o envio quando estiver certo.\n\n"+lista
+      : "Enviar o contrato DIRETO para assinatura na Clicksign?\n\nOs signatários recebem o convite"+(fila?" respeitando a fila (grupo 1 primeiro)":"")+".\n\n"+lista;
+    if(!confirm(pergunta))return;
+    const label=btn.textContent;
+    btn.disabled=true;btn.textContent=mode==="draft"?"Subindo rascunho…":"Enviando para a Clicksign…";
     try{
       const blob=window.__cgEditedText&&window.cgPdfFromText?await window.cgPdfFromText(window.__cgEditedText):await pdf(true);
       const contentBase64=await new Promise((resolve,reject)=>{
@@ -1112,18 +1232,29 @@ initBancoImobHandoff();
         reader.onerror=reject;reader.readAsDataURL(blob);
       });
       const tenant=(v("tenantName")||"contrato").replace(/[^\wÀ-ÿ -]/g,"").trim();
+      const payloadSigners=signers.map(({_ids,...rest})=>rest);
       const response=await fetch("https://bancoimob-bronca.vercel.app/api/clicksign",{
         method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({filename:"Contrato de locação - "+tenant+".pdf",contentBase64,signers,authEmail:window.__cgAuth?.email||'',authPassword:window.__cgAuth?.password||'',authAccessToken:window.__cgAuth?.accessToken||'',handoffToken:window.__cgAuth?.handoffToken||''})
+        body:JSON.stringify({mode,filename:"Contrato de locação - "+tenant+".pdf",contentBase64,signers:payloadSigners,authEmail:window.__cgAuth?.email||'',authPassword:window.__cgAuth?.password||'',authAccessToken:window.__cgAuth?.accessToken||'',handoffToken:window.__cgAuth?.handoffToken||handoffToken||''})
       });
       const data=await response.json().catch(()=>({}));
-      if(!response.ok)throw new Error(data.error||"A Clicksign recusou o envio.");
-      box.innerHTML='<p class="hint" style="color:var(--theme-green,#26734d)"><b>Enviado para assinatura ✓</b> Cada signatário recebe o link pelo canal escolhido.</p>'
-        +(data.signers||[]).map(s=>'<p class="hint">'+esc(s.name)+': <a href="'+esc(s.url)+'" target="_blank" rel="noopener noreferrer">link de assinatura ↗</a></p>').join("");
+      if(!response.ok)throw new Error((data.error||"A Clicksign recusou o envio.")+(data.envelopeId?" (rascunho parcial no Clicksign: envelope "+data.envelopeId+")":""));
+      if(mode==="draft"){
+        box.innerHTML='<p class="hint" style="color:var(--theme-green,#26734d)"><b>Rascunho criado no Clicksign ✓</b> Ninguém foi avisado. Abra o Clicksign, confira o contrato e os signatários, altere o que precisar e ative o envio por lá.</p>'
+          +'<p class="hint"><a href="'+esc(data.url||"https://app.clicksign.com/")+'" target="_blank" rel="noopener noreferrer">Abrir o Clicksign ↗</a> (procure o rascunho "Contrato de locação - '+esc(tenant)+'")</p>';
+      }else{
+        box.innerHTML='<p class="hint" style="color:var(--theme-green,#26734d)"><b>Enviado para assinatura ✓</b> '+(data.sequenceEnabled?"A fila está ativa: o grupo 1 recebeu o convite; os próximos grupos são avisados quando o anterior terminar.":"Cada signatário recebe o link pelo canal escolhido.")+'</p>'
+          +(data.signers||[]).map(s=>'<p class="hint">'+esc(s.name)+(s.group>1?" (fila grupo "+s.group+")":"")+': <a href="'+esc(s.url)+'" target="_blank" rel="noopener noreferrer">link de assinatura ↗</a></p>').join("");
+      }
+      /* Contrato gerado ganha a página dele, 100% preenchida. */
+      if(window.cgSaveContractPage)window.cgSaveContractPage();
     }catch(e){
-      box.innerHTML='<p class="hint" style="color:var(--theme-red,#b52332)">Não foi possível enviar: '+esc(e.message||"erro desconhecido")+'</p>';
-    }finally{btn.disabled=false;btn.textContent="Enviar para assinatura"}
-  };
+      box.innerHTML='<p class="hint" style="color:var(--theme-red,#b52332)">Não foi possível '+(mode==="draft"?"criar o rascunho":"enviar")+': '+esc(e.message||"erro desconhecido")+'</p>';
+    }finally{btn.disabled=false;btn.textContent=label}
+  }
+  const draftBtn=$("btnDraftClicksign"),sendBtn=$("btnSendClicksign");
+  if(draftBtn)draftBtn.onclick=()=>send("draft",draftBtn);
+  if(sendBtn)sendBtn.onclick=()=>send("send",sendBtn);
 })();
 
 /* ===== Quem preenche + editar texto antes de enviar ===== */
@@ -1249,7 +1380,7 @@ initBancoImobHandoff();
   document.addEventListener("change",updateStaleBadge,true);
   /* Antes de gerar/enviar com texto desatualizado, confirma. */
   document.addEventListener("click",e=>{
-    if(!e.target.closest("#btnGerarTop,#btnGerarBottom,#btnGerarDocx,#btnGerarDocxTop,#btnFinalPreview,#btnSendClicksign"))return;
+    if(!e.target.closest("#btnGerarTop,#btnGerarBottom,#btnGerarDocx,#btnGerarDocxTop,#btnFinalPreview,#btnSendClicksign,#btnDraftClicksign"))return;
     if(editedStale()&&!confirm("O formulário mudou depois que você editou o texto do contrato.\n\nO documento vai sair com o texto editado guardado, sem as mudanças novas do formulário.\n\nContinuar mesmo assim?")){
       e.stopImmediatePropagation();e.preventDefault();
     }
@@ -1299,27 +1430,36 @@ initBancoImobHandoff();
 })();
 
 
-/* Campo faltando = alert antes de gerar/enviar, listando o que falta. */
+/* Campo faltando impede gerar/enviar: a página teleporta direto para
+ * o primeiro campo que está bloqueando (sem deslizar) e lista o resto.
+ * Campos de signatário (data-optional) não bloqueiam PDF/DOCX — só o
+ * envio para assinatura confere signatário, na hora dele. */
 (function missingFieldsAlert(){
   const OPTIONAL=/complemento/i;
   function missing(){
     const out=[];
     document.querySelectorAll("#contratoForm input,#contratoForm select,#contratoForm textarea").forEach(el=>{
       if(el.type==="hidden"||el.type==="checkbox"||el.type==="radio"||el.type==="file")return;
-      if(el.offsetParent===null)return;
+      if(el.dataset.optional)return;
+      /* Escondido de propósito (PF/PJ inativo, testemunhas antigas) não
+       * bloqueia; seção recolhida bloqueia e o teleporte abre ela. */
+      if(el.closest(".hidden"))return;
+      if(el.closest(".field")?.style.display==="none")return;
       if(String(el.value||"").trim())return;
       const label=el.closest(".field")?.querySelector("label")?.textContent?.trim()||el.id||"campo";
       if(OPTIONAL.test(label))return;
-      if(!out.includes(label))out.push(label);
+      if(!out.some(item=>item.label===label))out.push({label,el});
     });
     return out;
   }
   document.addEventListener("click",e=>{
-    if(!e.target.closest("#btnGerarTop,#btnGerarBottom,#btnGerarDocx,#btnGerarDocxTop,#btnSendClicksign"))return;
+    if(!e.target.closest("#btnGerarTop,#btnGerarBottom,#btnGerarDocx,#btnGerarDocxTop,#btnSendClicksign,#btnDraftClicksign"))return;
     const list=missing();
     if(list.length){
       e.stopImmediatePropagation();e.preventDefault();
-      alert("Falta preencher:\n\n• "+list.join("\n• "));
+      cgTeleportTo(list[0].el);
+      alert("Falta preencher (a página já foi para o primeiro):\n\n• "+list.map(item=>item.label).join("\n• "));
+      cgTeleportTo(list[0].el);
     }
   },true);
 })();
@@ -2057,7 +2197,7 @@ const CG_ELASTIC_MATH=(()=>{
   document.addEventListener("click",e=>{
     const btn=e.target.closest("#btnGerarTop,#btnGerarBottom,#btnGerarDocx,#btnGerarDocxTop");
     if(btn){lastGenerateBtn=btn;lastGenerateAt=Date.now()}
-    const busyBtn=e.target.closest("#btnFinalPreview,#btnSendClicksign,#btnEditText");
+    const busyBtn=e.target.closest("#btnFinalPreview,#btnSendClicksign,#btnDraftClicksign,#btnEditText");
     if(busyBtn){
       haptic(10);
       setTimeout(()=>{
@@ -2606,4 +2746,228 @@ const CG_ELASTIC_MATH=(()=>{
     attributes: true,
     attributeFilter: ["class", "hidden"],
   });
+})();
+
+/* ===== Página do contrato gerado (100% preenchido, no ar até o admin tirar) =====
+ * Ao gerar o contrato (PDF, DOCX ou Clicksign), o formulário inteiro é
+ * guardado e ganha uma página própria (?contrato=<slug>) para reabrir e
+ * alterar com agilidade, sem preencher tudo de novo. A página só abre
+ * com login da equipe/corretor; tirar do ar é só do admin. Não é uma
+ * página pública nem listada em lugar nenhum: ela existe para quando
+ * precisar mexer no contrato. */
+(function contractPage(){
+  const params=new URLSearchParams(location.search);
+  let currentSlug=params.get("contrato")||"";
+  let lastSavedIdentity="";
+  try{
+    const saved=JSON.parse(sessionStorage.getItem("cgContractPage")||"null");
+    if(saved&&saved.slug&&!currentSlug){currentSlug=saved.slug;lastSavedIdentity=saved.identity||""}
+  }catch(e){}
+  function authPayload(){
+    return {
+      authEmail:window.__cgAuth?.email||"",
+      authPassword:window.__cgAuth?.password||"",
+      authAccessToken:window.__cgAuth?.accessToken||"",
+      handoffToken:window.__cgAuth?.handoffToken||handoffToken||params.get("handoff")||""
+    };
+  }
+  function hasAuth(){
+    const a=authPayload();
+    return Boolean(a.handoffToken||a.authAccessToken||(a.authEmail&&a.authPassword));
+  }
+  async function pageApi(action,extra){
+    const response=await fetch(HANDOFF_ENDPOINT,{
+      method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",
+      body:JSON.stringify({action,...authPayload(),...(extra||{})})
+    });
+    return readHandoffResponse(response,"Falha na página do contrato");
+  }
+  function pageUrl(slug){
+    return location.origin+location.pathname+"?contrato="+encodeURIComponent(slug);
+  }
+  function identity(){
+    return [v("tenantName"),v("checkin"),v("checkout")].join("|");
+  }
+  function titulo(){
+    const tenant=v("tenantName")||"Contrato de locação";
+    const periodo=v("checkin")&&v("checkout")?" · "+br(v("checkin"))+" a "+br(v("checkout")):"";
+    return tenant+periodo;
+  }
+  function collectSnapshot(){
+    const fields={};
+    document.querySelectorAll("#contratoForm input[id],#contratoForm select[id],#contratoForm textarea[id]").forEach(el=>{
+      if(el.id==="contractTextEditor")return;
+      fields[el.id]=(el.type==="checkbox"||el.type==="radio")?el.checked:el.value;
+    });
+    return {
+      fields,
+      installments:[...document.querySelectorAll(".installment")].map(x=>({
+        date:x.querySelector(".pdate")?.value||"",
+        value:x.querySelector(".pvalue")?.value||"",
+        target:x.querySelector(".ptarget")?.value||"owner"
+      })),
+      extras:window.cgExtraSigners?window.cgExtraSigners():[],
+      ownerType,
+      brokerResponsible:v("brokerResponsible"),
+      editedText:window.__cgEditedText||null,
+      savedAt:new Date().toISOString()
+    };
+  }
+  function applySnapshot(dados){
+    if(!dados||typeof dados!=="object")return;
+    if(dados.ownerType)document.querySelector('[data-owner-type="'+dados.ownerType+'"]')?.click();
+    Object.entries(dados.fields||{}).forEach(([id,value])=>{
+      if(/^extra\d/.test(id))return;
+      const el=$(id);if(!el)return;
+      if(el.type==="checkbox"||el.type==="radio")el.checked=Boolean(value);
+      else el.value=value??"";
+    });
+    document.querySelectorAll(".installment").forEach(x=>x.remove());seq=0;
+    (dados.installments||[]).forEach(item=>{
+      $("btnAddInstallment")?.click();
+      const rows=document.querySelectorAll(".installment"),row=rows[rows.length-1];
+      if(!row)return;
+      row.querySelector(".pdate").value=item.date||"";
+      row.querySelector(".pvalue").value=item.value||"";
+      row.querySelector(".ptarget").value=item.target||"owner";
+    });
+    if(window.cgSetExtraSigners)window.cgSetExtraSigners(dados.extras||[]);
+    if(dados.brokerResponsible&&$("brokerResponsible"))$("brokerResponsible").value=dados.brokerResponsible;
+    window.__cgEditedText=dados.editedText||null;
+    window.__cgEditedSnapshot=null;
+    money();dates();updateInstallmentBalances();
+    document.querySelector("#contratoForm")?.dispatchEvent(new Event("input",{bubbles:true}));
+    if(window.cgRenderSignersSummary)window.cgRenderSignersSummary();
+  }
+  function showBox(html){
+    let box=$("contractPageBox");
+    if(!box){
+      const summary=document.querySelector("#finalSummary .card-body");
+      if(!summary)return;
+      summary.insertAdjacentHTML("beforeend",'<div id="contractPageBox" style="margin-top:14px"></div>');
+      box=$("contractPageBox");
+    }
+    box.innerHTML=html;
+    const copy=box.querySelector("[data-copy-page]");
+    if(copy)copy.onclick=async()=>{
+      try{await navigator.clipboard.writeText(copy.dataset.copyPage);copy.textContent="Link copiado ✓"}
+      catch(e){prompt("Copie o link da página do contrato:",copy.dataset.copyPage)}
+    };
+    const down=box.querySelector("[data-page-down]");
+    if(down)down.onclick=()=>takeDown(down.dataset.pageDown);
+  }
+  function savedHtml(slug,updated){
+    const url=pageUrl(slug);
+    return '<p class="hint" style="color:var(--theme-green,#26734d)"><b>Página do contrato '+(updated?"atualizada":"criada")+' ✓</b> '
+      +'Ela fica no ar, 100% preenchida, até você tirar. Se precisar alterar algo, abra a página, mexa e gere de novo — ela se atualiza.</p>'
+      +'<p class="hint" style="word-break:break-all">'+esc(url)+'</p>'
+      +'<div style="display:flex;gap:8px;flex-wrap:wrap">'
+      +'<button type="button" class="btn secondary" data-copy-page="'+esc(url)+'">Copiar link</button>'
+      +'<a class="btn secondary" href="'+esc(url)+'" target="_blank" rel="noopener">Abrir página</a>'
+      +'<button type="button" class="btn secondary" data-page-down="'+esc(slug)+'">Tirar do ar (admin)</button></div>';
+  }
+  async function takeDown(slug){
+    if(!confirm("Tirar esta página de contrato do ar?\n\nO link para de abrir e os dados guardados dela são apagados."))return;
+    try{
+      await pageApi("page-delete",{slug});
+      if(slug===currentSlug){
+        currentSlug="";lastSavedIdentity="";
+        try{sessionStorage.removeItem("cgContractPage")}catch(e){}
+      }
+      showBox('<p class="hint"><b>Página tirada do ar ✓</b> O link não abre mais.</p>');
+      loadList();
+    }catch(e){
+      alert(e.message||"Não foi possível tirar a página do ar.");
+    }
+  }
+  window.cgSaveContractPage=async function(){
+    if(!hasAuth()){
+      showBox('<p class="hint">Contrato gerado. Para guardar a página dele (100% preenchida), entre com sua conta do BancoImob e gere de novo.</p>');
+      return;
+    }
+    const id=identity();
+    const slugToUpdate=currentSlug&&(params.get("contrato")||id===lastSavedIdentity)?currentSlug:"";
+    try{
+      const data=await pageApi("page-save",{slug:slugToUpdate,titulo:titulo(),dados:collectSnapshot()});
+      currentSlug=data.slug;lastSavedIdentity=id;
+      try{sessionStorage.setItem("cgContractPage",JSON.stringify({slug:currentSlug,identity:id}))}catch(e){}
+      showBox(savedHtml(data.slug,data.updated));
+      loadList();
+    }catch(e){
+      showBox('<p class="hint" style="color:var(--theme-red,#b52332)">O contrato foi gerado, mas a página dele não foi guardada: '+esc(e.message||"erro desconhecido")+'</p>');
+    }
+  };
+  /* Lista das páginas no ar, junto aos cartões de proprietário. */
+  function ensureListBox(){
+    let box=$("contractPagesList");
+    if(box)return box;
+    const panel=document.querySelector("#ownerPanel .card-body");
+    if(!panel)return null;
+    panel.insertAdjacentHTML("beforeend",
+      '<h3 class="subhead" style="margin-top:18px">Contratos gerados — páginas no ar</h3>'
+      +'<p class="hint">Cada contrato gerado ganha uma página 100% preenchida, para alterar com agilidade. Fica no ar até o admin tirar.</p>'
+      +'<div id="contractPagesList"><p class="hint">Carregando…</p></div>');
+    return $("contractPagesList");
+  }
+  async function loadList(){
+    const box=ensureListBox();
+    if(!box||!hasAuth())return;
+    try{
+      const data=await pageApi("page-list",{});
+      const pages=data.pages||[];
+      box.innerHTML=pages.length?pages.map(page=>{
+        const url=pageUrl(page.slug);
+        const when=page.updated_at?new Date(page.updated_at).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}):"";
+        return '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:9px 12px;border:1px solid var(--theme-line);border-radius:10px;margin-top:8px">'
+          +'<b>'+esc(page.titulo||"Contrato")+'</b>'
+          +(when?'<span>atualizado '+esc(when)+'</span>':'')
+          +'<span style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap">'
+          +'<a class="btn secondary" href="'+esc(url)+'">Abrir</a>'
+          +'<button type="button" class="btn secondary" data-copy-page="'+esc(url)+'">Copiar link</button>'
+          +'<button type="button" class="btn secondary" data-page-down="'+esc(page.slug)+'">Tirar do ar</button>'
+          +'</span></div>';
+      }).join(""):'<p class="hint">Nenhuma página no ar ainda. Gere um contrato e ela aparece aqui.</p>';
+      box.querySelectorAll("[data-copy-page]").forEach(btn=>{
+        btn.onclick=async()=>{
+          try{await navigator.clipboard.writeText(btn.dataset.copyPage);btn.textContent="Link copiado ✓"}
+          catch(e){prompt("Copie o link da página do contrato:",btn.dataset.copyPage)}
+        };
+      });
+      box.querySelectorAll("[data-page-down]").forEach(btn=>{
+        btn.onclick=()=>takeDown(btn.dataset.pageDown);
+      });
+    }catch(e){
+      box.innerHTML='<p class="hint">Não foi possível listar as páginas agora.</p>';
+    }
+  }
+  /* Abrindo pela página (?contrato=slug): espera o login e preenche tudo. */
+  async function loadFromUrl(){
+    const slug=params.get("contrato");
+    if(!slug)return;
+    document.body.classList.remove("cg-start");
+    try{
+      const data=await pageApi("page-load",{slug});
+      applySnapshot(data.page.dados);
+      currentSlug=slug;lastSavedIdentity=identity();
+      showBox('<p class="hint" style="color:var(--theme-green,#26734d)"><b>Contrato salvo aberto ✓</b> '
+        +esc(data.page.titulo||"")+' — tudo preenchido do jeito que foi gerado. Altere o que precisar e gere de novo: esta página se atualiza.</p>'
+        +'<div style="display:flex;gap:8px;flex-wrap:wrap">'
+        +'<button type="button" class="btn secondary" data-copy-page="'+esc(pageUrl(slug))+'">Copiar link</button>'
+        +'<button type="button" class="btn secondary" data-page-down="'+esc(slug)+'">Tirar do ar (admin)</button></div>');
+      cgTeleportTo(document.querySelector("#sec-clausulas"));
+    }catch(e){
+      showBox('<p class="hint" style="color:var(--theme-red,#b52332)">'+esc(e.message||"Não foi possível abrir esta página de contrato.")+'</p>');
+    }
+  }
+  let waited=0;
+  const waitAuth=setInterval(()=>{
+    waited+=500;
+    if(hasAuth()){
+      clearInterval(waitAuth);
+      loadList();
+      loadFromUrl();
+    }else if(waited>10*60*1000){
+      clearInterval(waitAuth);
+    }
+  },500);
 })();
