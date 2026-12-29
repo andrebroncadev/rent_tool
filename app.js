@@ -1451,7 +1451,7 @@ initBancoImobHandoff();
   function partySigner(prefix,name,documentation,cpfFieldId,nameFieldId){
     if(!document.querySelector('[data-signer-block="'+prefix+'"]'))return null;
     return {name:name||"",documentation:documentation||"",...readBlock(prefix),_key:prefix,
-      _ids:{email:prefix+"SignEmail",phone:prefix+"SignPhone",cpf:cpfFieldId||"",name:CG_VIA_BI?(nameFieldId||""):""}};
+      _ids:{email:prefix+"SignEmail",phone:prefix+"SignPhone",cpf:cpfFieldId||"",name:CG_VIA_BI?(nameFieldId||""):"",location:prefix+"SignEvLocation"}};
   }
   function allSigners(){
     const ownerCpf=ownerType==="pj"?v("ownerCpf"):v("ownerPfCpf");
@@ -1463,7 +1463,7 @@ initBancoImobHandoff();
         const idx=s._index??i;
         return {name:s.name,documentation:s.cpf,email:s.email,phone:s.phone,
           type:s.type,auth:s.auth,group:s.group,refusable:s.refusable,evidences:s.evidences,_key:s.uid||("extra"+idx),
-          _ids:{email:"extra"+idx+"SignEmail",phone:"extra"+idx+"SignPhone",cpf:"extra"+idx+"Cpf",name:"extra"+idx+"Name"}};
+          _ids:{email:"extra"+idx+"SignEmail",phone:"extra"+idx+"SignPhone",cpf:"extra"+idx+"Cpf",name:"extra"+idx+"Name",location:"extra"+idx+"SignEvLocation"}};
       })
     ].filter(Boolean);
     if(CG_VIA_BI){
@@ -1516,8 +1516,16 @@ initBancoImobHandoff();
     if(signer.phone&&(/^(\d)\1+$/.test(subscriber)||/^(9?8{8}|9?9{8}|9?0{8})$/.test(subscriber))){
       return {message:signer.name+": o telefone informado é de exemplo. Informe o telefone real do signatário, com DDD.",fieldId:ids.phone};
     }
-    if(signer.auth==="email"&&!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(signer.email||"")){
+    if(signer.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(signer.email)){
+      return {message:signer.name+": o e-mail informado não é válido. Confira o e-mail dele aqui na página.",fieldId:ids.email};
+    }
+    if(signer.auth==="email"&&!signer.email){
       return {message:signer.name+": autenticação por e-mail precisa de um e-mail válido.",fieldId:ids.email};
+    }
+    /* Documentação Clicksign: localização obrigatória é recusada
+     * junto com Pix e com biometria facial. */
+    if(signer.evidences&&signer.evidences.location&&(signer.auth==="pix"||signer.evidences.facial_biometrics)){
+      return {message:signer.name+": a Clicksign não aceita exigir localização junto com "+(signer.auth==="pix"?"autenticação por Pix":"biometria facial")+". Desmarque um dos dois.",fieldId:ids.location||ids.email};
     }
     if((signer.auth==="whatsapp"||signer.auth==="sms")&&phoneDigits.length!==11){
       return {message:signer.name+": autenticação por "+(signer.auth==="sms"?"SMS":"WhatsApp")+" precisa de celular com DDD (11 dígitos).",fieldId:ids.phone};
@@ -1711,6 +1719,7 @@ initBancoImobHandoff();
           +'<p class="hint"><a href="'+esc(data.url||"https://app.clicksign.com/")+'" target="_blank" rel="noopener noreferrer">Abrir o Clicksign ↗</a> (procure o rascunho "Contrato de locação - '+esc(tenant)+'")</p>';
       }else{
         box.innerHTML='<p class="hint" style="color:var(--theme-green,#26734d)"><b>Enviado para assinatura ✓</b> '+(data.sequenceEnabled?"A fila está ativa: o grupo 1 recebeu o convite; os próximos grupos são avisados quando o anterior terminar.":"Cada signatário recebe o link pelo canal escolhido.")+'</p>'
+          +((data.notifyWarnings&&data.notifyWarnings.length)?'<p class="hint" style="color:var(--theme-red,#b52332)"><b>Atenção:</b> o documento foi criado, mas o convite não saiu para '+esc(data.notifyWarnings.join(", "))+'. Abra o Clicksign e reenvie o convite por lá.</p>':"")
           +(data.signers||[]).map(s=>'<p class="hint">'+esc(s.name)+(s.group>1?" (fila grupo "+s.group+")":"")+': <a href="'+esc(s.url)+'" target="_blank" rel="noopener noreferrer">link de assinatura ↗</a></p>').join("");
       }
       /* Contrato gerado ganha a página dele, 100% preenchida. */
