@@ -1891,31 +1891,109 @@ initBancoImobHandoff();
 /* Campo faltando impede gerar/enviar: a página teleporta direto para
  * o primeiro campo que está bloqueando (sem deslizar) e lista o resto.
  * Campos de signatário (data-optional) não bloqueiam PDF/DOCX — só o
- * envio para assinatura confere signatário, na hora dele. */
+ * envio para assinatura confere signatário, na hora dele.
+ * No fluxo pelo BI, a lista vira "Faltam:" agrupada por etapa
+ * (Imóvel (3) / - CEP / - Número …), cada item tocável levando ao
+ * campo exato, abrindo seção/dobra e balançando a caixinha. */
 (function missingFieldsAlert(){
   const OPTIONAL=/complemento/i;
+  const SECTIONS={"sec-clausulas":[1,"Cláusulas"],"sec-locador":[2,"Locador"],"sec-imovel":[3,"Imóvel"],"sec-datas":[4,"Datas"],"sec-valores":[5,"Valores"],"sec-locatario":[6,"Locatário"],"sec-assinatura":[7,"Assinatura"]};
+  function sectionOf(el){
+    const card=el.closest?.("section.card[id]");
+    if(card&&SECTIONS[card.id])return{number:SECTIONS[card.id][0],name:SECTIONS[card.id][1]};
+    const title=card?.querySelector(".card-title h2")?.textContent?.trim()||"";
+    const m=title.match(/^(\d+)[.\s]+(.+)$/);
+    return m?{number:Number(m[1]),name:m[2].trim()}:{number:99,name:title||"Contrato"};
+  }
+  function labelOf(el){
+    let label=el.closest(".field")?.querySelector("label")?.textContent?.trim()||el.id||"campo";
+    if(!CG_VIA_BI)return label;
+    /* Rótulo igual ao da tela, com o contexto quando o mesmo nome se
+     * repete (banco do locador x da imobiliária, parcelas, signatário). */
+    if(el.id==="brokerPix")return "Pix da imobiliária";
+    const bank=el.closest(".bank-card");
+    if(bank){
+      const who=/imobili/i.test(bank.querySelector("h3")?.textContent||"")?" da imobiliária":" do locador";
+      return label+who;
+    }
+    const installment=el.closest(".installment");
+    if(installment){
+      const title=installment.querySelector(".installment-title b")?.textContent?.trim()||"Parcela";
+      return title.charAt(0).toUpperCase()+title.slice(1).toLowerCase()+": "+label;
+    }
+    const signer=el.closest(".signer-card");
+    if(signer){
+      const title=signer.querySelector("[data-card-title]")?.textContent?.trim();
+      if(title)return label+" ("+title+")";
+    }
+    return label;
+  }
   function missing(){
     const out=[];
     document.querySelectorAll("#contratoForm input,#contratoForm select,#contratoForm textarea").forEach(el=>{
       if(el.type==="hidden"||el.type==="checkbox"||el.type==="radio"||el.type==="file")return;
       if(el.dataset.optional)return;
       if(CG_VIA_BI&&(CG_BI_OPTIONAL_FIELDS.includes(el.id)||el.hasAttribute("data-extra-rg")))return;
+      /* Campo só de leitura (Diárias) é calculado: quem bloqueia são
+       * as datas, não ele — não entra na lista do BI. */
+      if(CG_VIA_BI&&el.readOnly)return;
       /* Escondido de propósito (PF/PJ inativo, testemunhas antigas) não
        * bloqueia; seção recolhida bloqueia e o teleporte abre ela. */
       if(el.closest(".hidden"))return;
       if(el.closest(".field")?.style.display==="none")return;
       if(String(el.value||"").trim())return;
-      const label=el.closest(".field")?.querySelector("label")?.textContent?.trim()||el.id||"campo";
+      const label=labelOf(el);
       if(OPTIONAL.test(label))return;
-      if(!out.some(item=>item.label===label))out.push({label,el});
+      /* BI: cada campo conta uma vez (CEP do imóvel e do locatário são
+       * faltas diferentes). CG normal: como era, sem repetir rótulo. */
+      if(CG_VIA_BI){if(!out.some(item=>item.el===el))out.push({label,el,...sectionOf(el)})}
+      else if(!out.some(item=>item.label===label))out.push({label,el});
     });
     return out;
+  }
+  /* Agrupa por etapa em ordem crescente; dentro do grupo fica a ordem
+   * do formulário (a ordem em que os itens chegaram). */
+  function groupMissing(list){
+    const groups=new Map();
+    list.forEach(item=>{
+      const key=item.number+"|"+item.name;
+      if(!groups.has(key))groups.set(key,{number:item.number,name:item.name,items:[]});
+      groups.get(key).items.push(item);
+    });
+    return [...groups.values()].sort((a,b)=>a.number-b.number);
+  }
+  window.cgMissingGroups=()=>groupMissing(missing()).map(g=>({number:g.number,name:g.name,items:g.items.map(i=>i.label)}));
+  function showMissingModal(list){
+    document.querySelector(".cg-missing-overlay")?.remove();
+    const overlay=document.createElement("div");
+    overlay.className="cg-overlay cg-missing-overlay";
+    const groups=groupMissing(list);
+    overlay.innerHTML='<div class="cg-modal cg-missing-modal" role="dialog" aria-modal="true" aria-label="Faltam"><h2>Faltam:</h2>'
+      +groups.map(g=>'<h3 class="cg-missing-group">'+esc(g.name)+" ("+g.number+")</h3>"
+        +g.items.map(item=>'<button type="button" class="cg-missing-item">- '+esc(item.label)+"</button>").join("")).join("")
+      +'<div class="cg-actions" style="margin-top:14px"><button type="button" class="btn secondary" data-missing-close>Fechar</button></div></div>';
+    const items=groups.flatMap(g=>g.items);
+    const close=()=>{overlay.remove();document.body.style.overflow="";document.removeEventListener("keydown",onKey)};
+    const onKey=e=>{if(e.key==="Escape")close()};
+    overlay.querySelectorAll(".cg-missing-item").forEach((btn,i)=>{
+      btn.onclick=()=>{
+        const el=items[i]?.el;
+        close();
+        if(el){cgTeleportTo(el);setTimeout(()=>cgShake(el),60)}
+      };
+    });
+    overlay.querySelector("[data-missing-close]").onclick=close;
+    overlay.onclick=e=>{if(e.target===overlay)close()};
+    document.addEventListener("keydown",onKey);
+    document.body.appendChild(overlay);
+    document.body.style.overflow="hidden";
   }
   document.addEventListener("click",e=>{
     if(!e.target.closest("#btnGerarTop,#btnGerarBottom,#btnGerarDocx,#btnGerarDocxTop,#btnSendClicksign,#btnDraftClicksign"))return;
     const list=missing();
     if(list.length){
       e.stopImmediatePropagation();e.preventDefault();
+      if(CG_VIA_BI){showMissingModal(list);return}
       cgTeleportTo(list[0].el);
       alert("Falta preencher (a página já foi para o primeiro):\n\n• "+list.map(item=>item.label).join("\n• "));
       cgTeleportTo(list[0].el);
@@ -1956,7 +2034,107 @@ async function cgVerifyAccess(user,accessToken){
     return hasRole;
   }catch(e){return hasRole}
 }
+/* Sessão persistida no domínio do CG (igual ao BancoImob faz no dele):
+ * quem já entrou uma vez — passe do BI, Google ou e-mail/senha — não
+ * loga de novo ao reabrir a página do contrato pelo link direto.
+ * Guarda access+refresh token do Supabase, nunca a senha. Sem sessão
+ * válida ou sem aprovação, continua pedindo login e nada do contrato
+ * aparece; a trava de equipe/corretor e a conferência no backend
+ * seguem valendo a cada abertura. */
+const CG_SESSION_KEY="cgAuthSessionV1";
+let cgRefreshTimer=null;
+function cgReadSession(){
+  try{
+    const s=JSON.parse(localStorage.getItem(CG_SESSION_KEY)||"null");
+    return s&&s.accessToken&&s.refreshToken?s:null;
+  }catch(e){return null}
+}
+function cgClearSession(){
+  try{localStorage.removeItem(CG_SESSION_KEY)}catch(e){}
+  if(cgRefreshTimer){clearTimeout(cgRefreshTimer);cgRefreshTimer=null}
+}
+function cgScheduleRefresh(expiresAt,refreshToken){
+  if(cgRefreshTimer)clearTimeout(cgRefreshTimer);
+  const delay=Math.min(Math.max(5000,(expiresAt-Date.now()/1000-60)*1000),2147483647);
+  cgRefreshTimer=setTimeout(async()=>{
+    const data=await cgRefreshTokens(refreshToken);
+    if(data&&window.__cgAuth)window.__cgAuth.accessToken=data.access_token;
+  },delay);
+}
+function cgPersistSession({accessToken,refreshToken,expiresIn,expiresAt,email}){
+  if(!accessToken||!refreshToken)return;
+  const exp=Number(expiresAt)||(Date.now()/1000+(Number(expiresIn)||3600));
+  try{localStorage.setItem(CG_SESSION_KEY,JSON.stringify({accessToken,refreshToken,expiresAt:exp,email:email||""}))}catch(e){}
+  cgScheduleRefresh(exp,refreshToken);
+}
+async function cgRefreshTokens(refreshToken){
+  try{
+    const r=await fetch(CG_SUPABASE_URL+"/auth/v1/token?grant_type=refresh_token",{
+      method:"POST",
+      headers:{apikey:CG_SUPABASE_KEY,"Content-Type":"application/json"},
+      body:JSON.stringify({refresh_token:refreshToken})
+    });
+    const data=await r.json().catch(()=>({}));
+    if(!r.ok||!data.access_token||!data.refresh_token)return null;
+    cgPersistSession({accessToken:data.access_token,refreshToken:data.refresh_token,expiresIn:data.expires_in,email:data.user?.email||""});
+    return data;
+  }catch(e){return null}
+}
+async function cgFetchUser(accessToken){
+  const r=await fetch(CG_SUPABASE_URL+"/auth/v1/user",
+    {headers:{apikey:CG_SUPABASE_KEY,Authorization:"Bearer "+accessToken}});
+  if(!r.ok)return null;
+  return r.json().catch(()=>null);
+}
+/* Reabre com a sessão guardada: valida (renovando se venceu) e aplica
+ * a mesma trava de acesso. Conta admin/equipe é reconhecida pelo
+ * e-mail, como no login normal. */
+async function cgRestoreSession(){
+  const saved=cgReadSession();
+  if(!saved)return false;
+  try{
+    let accessToken=saved.accessToken,user=null;
+    if(saved.expiresAt&&saved.expiresAt*1000>Date.now()+30000)user=await cgFetchUser(accessToken);
+    if(!user?.id){
+      const data=await cgRefreshTokens(saved.refreshToken);
+      if(!data){cgClearSession();return false}
+      accessToken=data.access_token;
+      user=data.user?.id?data.user:await cgFetchUser(accessToken);
+    }
+    if(!user?.id){cgClearSession();return false}
+    if(!await cgVerifyAccess(user,accessToken)){
+      cgClearSession();
+      try{sessionStorage.setItem("cgLoginFeedback","Esta conta não tem acesso ao Contract Generator. O acesso é só para a equipe e corretores cadastrados pelo administrador.")}catch(e){}
+      return false;
+    }
+    window.__cgAuth={email:user.email||saved.email||"",accessToken};
+    const current=cgReadSession();
+    if(current)cgScheduleRefresh(current.expiresAt,current.refreshToken);
+    window.cgLoadOwnerNames?.({accessToken});
+    return true;
+  }catch(e){return false}
+}
+function cgAccessBlocker(){
+  const blocker=document.createElement("div");
+  blocker.className="bronca-login";
+  blocker.style.cssText="position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center";
+  blocker.innerHTML='<div class="bronca-card"><p class="bronca-sub" style="margin:0">Conferindo seu acesso…</p></div>';
+  document.body.appendChild(blocker);document.body.style.overflow="hidden";
+  return blocker;
+}
 (function privatePage(){
+  /* Volta do login do Google perde a query: repõe o destino
+   * (?contrato=<slug>) guardado antes de sair, para cair direto na
+   * página do contrato pedida. */
+  try{
+    const returnSlug=sessionStorage.getItem("cgReturnContrato");
+    if(returnSlug&&!new URLSearchParams(location.search).get("contrato")){
+      const params=new URLSearchParams(location.search);
+      params.set("contrato",returnSlug);
+      history.replaceState(null,"",location.pathname+"?"+params.toString());
+    }
+    if(returnSlug)sessionStorage.removeItem("cgReturnContrato");
+  }catch(e){}
   /* Vindo do BancoImob já logado (link com handoff), passa direto:
      a senha já foi colocada lá. Acesso direto pede login. */
   const handoff=new URLSearchParams(location.search).get("handoff");
@@ -1993,13 +2171,18 @@ async function cgVerifyAccess(user,accessToken){
         const user=data.user||null;
         if(!r.ok||!accessToken||!user?.id)throw new Error("passe inválido");
         if(!await cgVerifyAccess(user,accessToken)){
+          cgClearSession();
           sessionStorage.setItem("cgLoginFeedback","Esta conta não tem acesso ao Contract Generator. O acesso é só para a equipe e corretores cadastrados pelo administrador.");
           location.reload();return;
         }
         window.__cgAuth={email:user.email||"",accessToken};
+        cgPersistSession({accessToken,refreshToken:data.refresh_token,expiresIn:data.expires_in,email:user.email||""});
         blocker.remove();document.body.style.overflow="";
         window.cgLoadOwnerNames?.({accessToken});
       }catch(e){
+        /* Passe vencido, mas já há sessão guardada neste aparelho:
+         * abre com ela, sem pedir login de novo. */
+        if(await cgRestoreSession()){blocker.remove();document.body.style.overflow="";return}
         sessionStorage.setItem("cgLoginFeedback","Esse passe de entrada expirou. Entre com e-mail e senha.");
         location.reload();
       }
@@ -2024,16 +2207,22 @@ async function cgVerifyAccess(user,accessToken){
         if(!r.ok)throw new Error("sessão inválida");
         const user=await r.json();
         if(!await cgVerifyAccess(user,oauthToken)){
+          cgClearSession();
           sessionStorage.setItem("cgLoginFeedback","Esta conta não tem acesso ao Contract Generator. O acesso é só para a equipe e corretores cadastrados pelo administrador.");
           location.reload();return;
         }
         window.__cgAuth={email:user.email||"",accessToken:oauthToken};
+        cgPersistSession({accessToken:oauthToken,refreshToken:hashParams.get("refresh_token")||"",expiresIn:hashParams.get("expires_in"),expiresAt:hashParams.get("expires_at"),email:user.email||""});
         blocker.remove();document.body.style.overflow="";
         window.cgLoadOwnerNames?.({accessToken:oauthToken});
-      }catch(e){location.reload()}
+      }catch(e){
+        if(await cgRestoreSession()){blocker.remove();document.body.style.overflow="";return}
+        location.reload();
+      }
     })();
     return;
   }
+  function showLogin(){
   const overlay=document.createElement("div");
   overlay.id="cgLoginOverlay";
   overlay.className="bronca-login";
@@ -2086,6 +2275,10 @@ async function cgVerifyAccess(user,accessToken){
        validada e travada no retorno (cgVerifyAccess).
        prompt=select_account deixa escolher a conta Google. */
     err.textContent="Abrindo o Google…";err.className="bronca-feedback";
+    try{
+      const slug=new URLSearchParams(location.search).get("contrato");
+      if(slug)sessionStorage.setItem("cgReturnContrato",slug);
+    }catch(e2){}
     const redirectTo=location.origin+location.pathname;
     location.href=CG_SUPABASE_URL+"/auth/v1/authorize?provider=google"
       +"&redirect_to="+encodeURIComponent(redirectTo)
@@ -2117,20 +2310,61 @@ async function cgVerifyAccess(user,accessToken){
     const btn=$("cgLoginBtn"),err=$("cgLoginError");
     btn.disabled=true;btn.textContent="Entrando…";err.textContent="";
     try{
-      const r=await fetch("https://bancoimob-bronca.vercel.app/api/cg-login",{
-        method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({email,password})});
-      const data=await r.json().catch(()=>({}));
-      if(!r.ok)throw new Error(data.error||"Não foi possível entrar.");
-      window.__cgAuth={email,password};
+      /* Login direto no Supabase (mesmo do BancoImob) para guardar a
+       * sessão neste aparelho e não pedir senha de novo na próxima
+       * abertura. A trava de acesso é a mesma; se a conferência aqui
+       * não confirmar, o servidor do BI decide (api/cg-login). */
+      let session=null;
+      try{
+        const r=await fetch(CG_SUPABASE_URL+"/auth/v1/token?grant_type=password",{
+          method:"POST",
+          headers:{apikey:CG_SUPABASE_KEY,"Content-Type":"application/json"},
+          body:JSON.stringify({email,password})});
+        const data=await r.json().catch(()=>({}));
+        if(r.ok&&data.access_token&&data.user?.id)session=data;
+        else if(r.status===400||r.status===401)throw new Error("E-mail ou senha não conferem. Use o mesmo login do BancoImob.");
+      }catch(ex){
+        if(ex.message&&ex.message.includes("não conferem"))throw ex;
+        session=null;
+      }
+      if(session&&!await cgVerifyAccess(session.user,session.access_token)){
+        const r=await fetch("https://bancoimob-bronca.vercel.app/api/cg-login",{
+          method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({email,password})});
+        const data=await r.json().catch(()=>({}));
+        if(!r.ok){cgClearSession();throw new Error(data.error||"Não foi possível entrar.")}
+      }
+      if(session){
+        window.__cgAuth={email:session.user.email||email,accessToken:session.access_token};
+        cgPersistSession({accessToken:session.access_token,refreshToken:session.refresh_token,expiresIn:session.expires_in,email:session.user.email||email});
+      }else{
+        const r=await fetch("https://bancoimob-bronca.vercel.app/api/cg-login",{
+          method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({email,password})});
+        const data=await r.json().catch(()=>({}));
+        if(!r.ok)throw new Error(data.error||"Não foi possível entrar.");
+        window.__cgAuth={email,password};
+      }
       try{localStorage.setItem("cgLoginEmail",email)}catch(e2){}
       overlay.remove();document.body.style.overflow="";
-      window.cgLoadOwnerNames?.({email,password});
+      window.cgLoadOwnerNames?.(window.__cgAuth);
     }catch(ex){
       err.textContent=ex.message;err.className="bronca-feedback error";
       btn.disabled=false;btn.textContent="Entrar";
     }
   });
+  }
+  /* Já logado neste aparelho (sessão guardada): confere e abre direto,
+   * inclusive a página do contrato pelo link. Sem sessão válida,
+   * login uma vez aqui mesmo — o destino (?contrato=) não se perde e
+   * a sessão passa a ficar guardada para as próximas aberturas. */
+  if(cgReadSession()){
+    const blocker=cgAccessBlocker();
+    cgRestoreSession().then(ok=>{
+      blocker.remove();document.body.style.overflow="";
+      if(!ok)showLogin();
+    });
+  }else showLogin();
 })();
 
 /* ===== UI/UX CG (2026-12-18): movimento leve, sem tocar na lógica =====

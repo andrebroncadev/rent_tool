@@ -420,3 +420,11 @@ html[data-theme="dark"] .cg-date-day.is-endpoint small{color:#1a1a1a}
 @keyframes cg-shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-7px)}40%{transform:translateX(7px)}60%{transform:translateX(-5px)}80%{transform:translateX(5px)}}
 .cg-shake{animation:cg-shake .55s ease}
 @media(prefers-reduced-motion:reduce){.cg-shake{animation:none}}
+
+/* Lista "Faltam:" agrupada por etapa (CG pelo BI) */
+.cg-missing-overlay{align-items:flex-start;z-index:9998}
+.cg-missing-modal{max-height:calc(100dvh - 48px);overflow-y:auto}
+.cg-missing-group{margin:14px 0 6px;font-size:14px;font-weight:800}
+.cg-missing-group:first-of-type{margin-top:4px}
+.cg-missing-item{display:flex;align-items:center;width:100%;min-height:52px;padding:12px;border:1px solid var(--theme-line,#d8d6d0);border-radius:10px;margin-top:6px;background:var(--theme-surface,#fffefa);color:var(--theme-text,#202428);font:inherit;font-weight:700;text-align:left;cursor:pointer}
+.cg-missing-item:active{border-color:var(--theme-navy,#17324f)}
