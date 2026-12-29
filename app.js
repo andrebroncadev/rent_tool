@@ -3680,6 +3680,8 @@ const CG_ELASTIC_MATH=(()=>{
       syncLastSaved=key;
       lastSavedIdentity=identity();
       syncPill("saved");
+      /* A lista abaixo mostra o horário novo sem esperar o ciclo. */
+      loadList(5000);
       if(snapshotKey(collectSnapshot())!==syncLastSaved)scheduleSync(400);
     }catch(e){
       if(e.status===409||e.data?.conflict){
@@ -3782,15 +3784,26 @@ const CG_ELASTIC_MATH=(()=>{
       +'<div id="contractPagesList"><p class="hint">Carregando…</p></div>');
     return $("contractPagesList");
   }
-  async function loadList(){
+  let listLoading=false,listLastLoadAt=0,listSignature="",listLoaded=false,listTimer=null;
+  async function loadList(minGapMs){
     const box=ensureListBox();
-    if(!box||!hasAuth())return;
+    if(!box||!hasAuth()||listLoading)return;
+    if(minGapMs&&Date.now()-listLastLoadAt<minGapMs)return;
+    listLoading=true;
     try{
       const data=await pageApi("page-list",{});
-      const pages=data.pages||[];
+      const pages=(data.pages||[]).slice()
+        .sort((a,b)=>String(b.updated_at||"").localeCompare(String(a.updated_at||"")));
+      listLastLoadAt=Date.now();
+      /* Sem mudança, não redesenha: recarga periódica não pisca a
+       * lista nem perde rolagem. O horário é sempre o updated_at
+       * real do servidor. */
+      const signature=JSON.stringify(pages.map(p=>[p.slug,p.updated_at,p.pasta,p.titulo].join("|")));
+      if(listLoaded&&signature===listSignature)return;
+      listSignature=signature;listLoaded=true;
       box.innerHTML=pages.length?pages.map(page=>{
         const url=pageUrl(page.slug);
-        const when=page.updated_at?new Date(page.updated_at).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}):"";
+        const when=page.updated_at?new Date(page.updated_at).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",timeZone:"America/Sao_Paulo"}):"";
         const pastaLabel={pendente:"Pendente no CG",fechado:"📁 Fechado",cancelado:"📁 Cancelado"}[page.pasta]||"Pendente no CG";
         return '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:9px 12px;border:1px solid var(--theme-line);border-radius:10px;margin-top:8px">'
           +'<b>'+esc(page.titulo||"Contrato")+'</b>'
@@ -3812,8 +3825,21 @@ const CG_ELASTIC_MATH=(()=>{
         btn.onclick=()=>takeDown(btn.dataset.pageDown);
       });
     }catch(e){
-      box.innerHTML='<p class="hint">Não foi possível listar as páginas agora.</p>';
-    }
+      if(!listLoaded)box.innerHTML='<p class="hint">Não foi possível listar as páginas agora.</p>';
+    }finally{listLoading=false}
+  }
+  /* A lista se atualiza de tempos em tempos e de login em login:
+   * foco/visibilidade ao voltar, e a cada 30s com a página visível.
+   * Um timer só, sem empilhar requisições. */
+  function ensureListRefresh(){
+    if(listTimer)return;
+    listTimer=setInterval(()=>{
+      if(document.visibilityState==="visible"&&hasAuth())loadList(15000);
+    },30000);
+    document.addEventListener("visibilitychange",()=>{
+      if(document.visibilityState==="visible"&&hasAuth())loadList(2000);
+    });
+    window.addEventListener("focus",()=>{if(hasAuth())loadList(2000)});
   }
   /* Abrindo pela página (?contrato=slug): espera o login e preenche tudo. */
   async function loadFromUrl(){
@@ -3841,6 +3867,7 @@ const CG_ELASTIC_MATH=(()=>{
     if(hasAuth()){
       clearInterval(waitAuth);
       loadList();
+      ensureListRefresh();
       loadFromUrl();
     }else if(waited>10*60*1000){
       clearInterval(waitAuth);
