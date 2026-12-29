@@ -428,3 +428,11 @@ html[data-theme="dark"] .cg-date-day.is-endpoint small{color:#1a1a1a}
 .cg-missing-group:first-of-type{margin-top:4px}
 .cg-missing-item{display:flex;align-items:center;width:100%;min-height:52px;padding:12px;border:1px solid var(--theme-line,#d8d6d0);border-radius:10px;margin-top:6px;background:var(--theme-surface,#fffefa);color:var(--theme-text,#202428);font:inherit;font-weight:700;text-align:left;cursor:pointer}
 .cg-missing-item:active{border-color:var(--theme-navy,#17324f)}
+
+/* Pílula de sincronização da página do contrato: wifi + ✓ desenhados
+ * quando sincronizado; sincronizando é só o reload girando. */
+.cg-sync-pill{position:fixed;right:14px;bottom:14px;z-index:60;display:flex;align-items:center;gap:2px;padding:7px 10px;border-radius:999px;background:var(--theme-surface,#fff);color:var(--theme-text,#1c2733);border:1px solid var(--theme-line,#d8dee3);box-shadow:0 6px 18px rgba(20,30,24,.16)}
+.cg-sync-pill[data-state="error"],.cg-sync-pill[data-state="conflict"]{color:var(--theme-red,#b52332)}
+.cg-sync-spin{animation:cg-sync-rotate 1s linear infinite}
+@keyframes cg-sync-rotate{to{transform:rotate(360deg)}}
+@media print{.cg-sync-pill{display:none!important}}

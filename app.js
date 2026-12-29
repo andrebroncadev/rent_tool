@@ -205,7 +205,8 @@ function moneyWords(n){
 function ensureSpace(doc,state,need){
   if(state.y+need>268){doc.addPage();state.y=50;pageHeader(doc,currentLogo)}
 }
-function richText(doc,label,runs,state){if(Array.isArray(window.__cgTextCapture))window.__cgTextCapture.push((label?"**"+label+"**":"")+runs.map(r=>r.bold?"**"+r.text+"**":r.text).join(""));
+function cgCaptureBold(t){const m=String(t??"").match(/^(\s*)([\s\S]*?)(\s*)$/);return m[2]?m[1]+"**"+m[2]+"**"+m[3]:String(t??"")}
+function richText(doc,label,runs,state){if(Array.isArray(window.__cgTextCapture))window.__cgTextCapture.push((label?cgCaptureBold(label):"")+runs.map(r=>r.bold?cgCaptureBold(r.text):r.text).join(""));
   doc.setFont("helvetica","normal");doc.setFontSize(10.5);
   const width=172,lineH=5,x=20,tokens=[];
   const push=(t,b)=>String(t??"").split(/(\s+)/).forEach(q=>{if(q)tokens.push({t:q,b})});
@@ -225,7 +226,7 @@ function richText(doc,label,runs,state){if(Array.isArray(window.__cgTextCapture)
   lines.forEach((ln,i)=>{let xx=x;ln.forEach(tok=>{doc.setFont("helvetica",tok.b?"bold":"normal");doc.text(tok.t,xx,state.y+i*lineH);xx+=doc.getTextWidth(tok.t)})});
   state.y+=need;
 }
-function paragraph(doc,label,text,state,opt={}){if(Array.isArray(window.__cgTextCapture))window.__cgTextCapture.push((label?"**"+label+"**":"")+(opt.boldAll?"**"+text+"**":text));
+function paragraph(doc,label,text,state,opt={}){if(Array.isArray(window.__cgTextCapture))window.__cgTextCapture.push((label?cgCaptureBold(label):"")+(opt.boldAll?cgCaptureBold(text):text));
   doc.setFont("helvetica","normal");doc.setFontSize(10.5);
   const width=172,lineH=5,x=20;
   doc.setFont("helvetica","bold");
@@ -518,7 +519,7 @@ async function readHandoffResponse(response,operation){
     const excerpt=raw.replace(/\s+/g," ").slice(0,220);
     throw new Error(operation+" — o servidor respondeu em formato inesperado (HTTP "+response.status+"). "+(excerpt||"Resposta vazia."));
   }
-  if(!response.ok)throw new Error(data?.error||data?.message||operation+" (HTTP "+response.status+").");
+  if(!response.ok){const e=new Error(data?.error||data?.message||operation+" (HTTP "+response.status+").");e.status=response.status;e.data=data;throw e}
   return data;
 }
 
@@ -940,22 +941,32 @@ initBancoImobHandoff();
   window.cgSignerTypeLabel=typeLabel;
   window.cgSignerAuthLabel=authLabel;
   const options=(list,sel)=>list.map(([v,l])=>'<option value="'+v+'"'+(v===sel?" selected":"")+">"+l+"</option>").join("");
+  const isPlaceholderEmail=v=>/^(nome|seu[-_.]?e?-?mail|email|teste|exemplo)@/i.test(v||"")||/@(email|example|exemplo|teste)\./i.test(v||"");
+  const isPlaceholderPhone=v=>{const d=String(v||"").replace(/\D/g,"");const sub=d.length>=10?d.slice(2):d;return Boolean(d)&&(/^(\d)\1+$/.test(sub)||/^(9?8{8}|9?9{8}|9?0{8})$/.test(sub))};
+  const channelOf=(auth,email,phone,fallback)=>{
+    if(auth==="whatsapp"||auth==="sms")return "whatsapp";
+    if(auth==="email")return "email";
+    if(fallback)return fallback;
+    return phone&&!email?"whatsapp":"email";
+  };
   function signerBlock(prefix,values){
     const s=values||{};
     const ev=s.evidences||{};
-    const channel=(s.auth||"email")==="whatsapp"?"whatsapp":"email";
+    const channel=channelOf(s.auth||"email",s.email,s.phone);
+    const emailValue=CG_VIA_BI&&(channel!=="email"||isPlaceholderEmail(s.email))?"":(s.email||"");
+    const phoneValue=CG_VIA_BI&&(channel!=="whatsapp"||isPlaceholderPhone(s.phone))?"":(s.phone||"");
     return `
-    <div class="signer-contact" data-signer-block="${prefix}">
+    <div class="signer-contact" data-signer-block="${prefix}" data-active-channel="${channel}">
       ${CG_VIA_BI?`<div class="toggle-row no-print" role="group" aria-label="Canal de assinatura" style="margin:4px 0 10px">
         <button class="pill${channel==="email"?" active":""}" type="button" data-channel="email">E-mail</button>
         <button class="pill${channel==="whatsapp"?" active":""}" type="button" data-channel="whatsapp">WhatsApp</button>
       </div>`:'<p class="hint" style="margin:12px 0 6px"><b>Assinatura no Clicksign</b></p>'}
       <div class="grid">
-        <div class="field c6"><label for="${prefix}SignEmail">E-mail do signatário</label>
-          <input id="${prefix}SignEmail" data-optional="1" type="email" placeholder="nome@email.com" autocomplete="email" inputmode="email" value="${esc(s.email||"")}">
+        <div class="field c6" data-contact-field="email"${CG_VIA_BI&&channel!=="email"?' style="display:none"':""}><label for="${prefix}SignEmail">E-mail do signatário</label>
+          <input id="${prefix}SignEmail" data-optional="1" type="email"${CG_VIA_BI?"":' placeholder="nome@email.com"'} autocomplete="email" inputmode="email" value="${esc(emailValue)}">
           <div class="status" data-email-status></div></div>
-        <div class="field c6"><label for="${prefix}SignPhone">Telefone / WhatsApp</label>
-          <input id="${prefix}SignPhone" data-optional="1" type="tel" placeholder="(12) 98888-8888" autocomplete="tel" inputmode="tel" value="${esc(s.phone||"")}">
+        <div class="field c6" data-contact-field="whatsapp"${CG_VIA_BI&&channel!=="whatsapp"?' style="display:none"':""}><label for="${prefix}SignPhone">Telefone / WhatsApp</label>
+          <input id="${prefix}SignPhone" data-optional="1" type="tel"${CG_VIA_BI?"":' placeholder="(12) 98888-8888"'} autocomplete="tel" inputmode="tel" value="${esc(phoneValue)}">
           <div class="status" data-phone-status></div></div>
         <div class="field c4"><label for="${prefix}SignType">Assinar como</label>
           <select id="${prefix}SignType" data-optional="1">${options(TYPES,s.type||"witness")}</select></div>
@@ -1025,12 +1036,26 @@ initBancoImobHandoff();
       }
     };
     const syncChannel=()=>{
-      const channel=auth&&auth.value==="whatsapp"?"whatsapp":"email";
+      if(!CG_VIA_BI)return;
+      const channel=channelOf(auth?auth.value:"email",email.value,phone.value,block.dataset.activeChannel);
+      block.dataset.activeChannel=channel;
       block.querySelectorAll("[data-channel]").forEach(b=>b.classList.toggle("active",b.dataset.channel===channel));
+      /* OU e-mail OU telefone: o inativo some e é limpo, para não
+       * validar, sincronizar, enviar nem ressuscitar ao voltar. */
+      const emailWrap=block.querySelector('[data-contact-field="email"]');
+      const phoneWrap=block.querySelector('[data-contact-field="whatsapp"]');
+      if(emailWrap)emailWrap.style.display=channel==="email"?"":"none";
+      if(phoneWrap)phoneWrap.style.display=channel==="whatsapp"?"":"none";
+      if(channel!=="email"||isPlaceholderEmail(email.value)){email.value="";if(emailStatus)emailStatus.textContent=""}
+      if(channel!=="whatsapp"||isPlaceholderPhone(phone.value)){phone.value="";if(phoneStatus)phoneStatus.textContent=""}
     };
+    block._cgSyncChannel=syncChannel;
     block.querySelectorAll("[data-channel]").forEach(b=>b.onclick=()=>{
-      if(auth){auth.value=b.dataset.channel;auth.dispatchEvent(new Event("change",{bubbles:true}))}
-      syncChannel();
+      block.dataset.activeChannel=b.dataset.channel;
+      if(auth&&(auth.value==="email"||auth.value==="whatsapp"||auth.value==="sms")){
+        auth.value=b.dataset.channel;auth.dispatchEvent(new Event("change",{bubbles:true}));
+      }
+      syncChannel();validate();renderSummary();
       const field=b.dataset.channel==="whatsapp"?phone:email;
       if(field)try{field.focus({preventScroll:true})}catch(e){}
     });
@@ -1103,8 +1128,13 @@ initBancoImobHandoff();
   function readBlock(prefix){
     const evidences={};
     EVIDENCES.forEach(([key,suffix])=>{evidences[key]=Boolean($(prefix+"SignEv"+suffix)?.checked)});
+    const blockEl=document.querySelector('[data-signer-block="'+prefix+'"]');
+    const authValue=$(prefix+"SignAuth")?.value||"email";
+    const channel=CG_VIA_BI?channelOf(authValue,v(prefix+"SignEmail"),v(prefix+"SignPhone"),blockEl?.dataset.activeChannel):null;
+    const rawEmail=v(prefix+"SignEmail"),rawPhone=v(prefix+"SignPhone");
     return {
-      email:v(prefix+"SignEmail"),phone:v(prefix+"SignPhone"),
+      email:CG_VIA_BI&&(channel!=="email"||isPlaceholderEmail(rawEmail))?"":rawEmail,
+      phone:CG_VIA_BI&&(channel!=="whatsapp"||isPlaceholderPhone(rawPhone))?"":rawPhone,
       type:$(prefix+"SignType")?.value||"witness",
       auth:$(prefix+"SignAuth")?.value||"email",
       group:Math.min(20,Math.max(1,Math.trunc(Number(v(prefix+"SignGroup"))||1))),
@@ -1447,6 +1477,12 @@ initBancoImobHandoff();
     }
     return list;
   }
+  window.cgCleanSignerChannels=()=>{
+    if(!CG_VIA_BI)return;
+    document.querySelectorAll("[data-signer-block]").forEach(block=>{
+      if(block._cgSyncChannel)block._cgSyncChannel();
+    });
+  };
   window.cgClicksignSigners=allSigners;
   window.cgExtraSigners=()=>collectExtras();
   window.cgSetExtraSigners=list=>{
@@ -1463,13 +1499,20 @@ initBancoImobHandoff();
    * (mesma regra do backend), com o campo para onde teleportar. */
   window.cgSignerProblem=function(signer){
     const ids=signer._ids||{};
+    const phoneDigits=(signer.phone||"").replace(/\D/g,"");
     if(!signer.name||signer.name.split(/\s+/).filter(Boolean).length<2){
       return {message:"Informe nome e sobrenome de "+(signer.name||"cada signatário")+" (a Clicksign exige nome completo).",fieldId:ids.name||""};
+    }
+    if(signer.email&&(/^(nome|seu[-_.]?e?-?mail|email|teste|exemplo)@/i.test(signer.email)||/@(email|example|exemplo|teste)\./i.test(signer.email))){
+      return {message:signer.name+": o e-mail informado é de exemplo. Informe o e-mail real do signatário.",fieldId:ids.email};
+    }
+    const subscriber=phoneDigits.length>=10?phoneDigits.slice(2):phoneDigits;
+    if(signer.phone&&(/^(\d)\1+$/.test(subscriber)||/^(9?8{8}|9?9{8}|9?0{8})$/.test(subscriber))){
+      return {message:signer.name+": o telefone informado é de exemplo. Informe o telefone real do signatário, com DDD.",fieldId:ids.phone};
     }
     if(signer.auth==="email"&&!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(signer.email||"")){
       return {message:signer.name+": autenticação por e-mail precisa de um e-mail válido.",fieldId:ids.email};
     }
-    const phoneDigits=(signer.phone||"").replace(/\D/g,"");
     if((signer.auth==="whatsapp"||signer.auth==="sms")&&!(phoneDigits.length===10||phoneDigits.length===11)){
       return {message:signer.name+": autenticação por "+(signer.auth==="sms"?"SMS":"WhatsApp")+" precisa de telefone com DDD.",fieldId:ids.phone};
     }
@@ -1621,7 +1664,9 @@ initBancoImobHandoff();
       const problem=window.cgSignerProblem?window.cgSignerProblem(signer):null;
       if(problem){
         box.innerHTML='<p class="hint" style="color:var(--theme-red,#b52332)">'+esc(problem.message)+'</p>';
-        cgTeleportTo($(problem.fieldId)||$(signer._ids?.email));
+        const field=$(problem.fieldId)||$(signer._ids?.email);
+        if(CG_VIA_BI&&window.cgShowMissingFor)window.cgShowMissingFor(field);
+        else cgTeleportTo(field);
         return;
       }
     }
@@ -1697,7 +1742,13 @@ initBancoImobHandoff();
       +"\n\nLOCADOR: ________________________    LOCATÁRIO: ________________________"
       +(witnesses.length?"\n\nTESTEMUNHAS:\n1ª____________________"+(witnesses.length>1?"    2ª____________________":""):"");
   }
+  function normalizeEditedText(text){
+    /* Texto editado antigo pode trazer o espaço dentro do negrito
+     * ("**LOCADOR: **Nome"): o espaço sai para fora dos asteriscos. */
+    return String(text||"").replace(/\*\*(\s*)([^*]*?)(\s*)\*\*/g,(m,a,b,c)=>a+"**"+b.trim()+"**"+c);
+  }
   async function pdfFromText(text){
+    text=normalizeEditedText(text);
     const J=window.jspdf.jsPDF,doc=new J({unit:"mm",format:"a4"}),logo=await loadLogo();
     let y=49;pageHeader(doc,logo);
     doc.setFont("helvetica","normal");doc.setFontSize(10.5);
@@ -1852,6 +1903,7 @@ initBancoImobHandoff();
     return "Contrato_Temporada_"+(v("tenantName").replace(/\s+/g,"_")||"EBIMOB")+"."+ext;
   }
   async function docxFromText(text){
+    text=normalizeEditedText(text);
     if(!window.docx)return alert("O motor de DOCX não foi carregado. Permita o script externo usado pelo gerador.");
     const D=window.docx;
     const children=text.split(/\n\n+/).map(p=>p.trim()).filter(Boolean).map((para,i)=>{
@@ -1963,6 +2015,7 @@ initBancoImobHandoff();
     return [...groups.values()].sort((a,b)=>a.number-b.number);
   }
   window.cgMissingGroups=()=>groupMissing(missing()).map(g=>({number:g.number,name:g.name,items:g.items.map(i=>i.label)}));
+  window.cgShowMissingFor=el=>{if(el&&CG_VIA_BI)showMissingModal([{label:labelOf(el),el,...sectionOf(el)}])};
   function showMissingModal(list){
     document.querySelector(".cg-missing-overlay")?.remove();
     const overlay=document.createElement("div");
@@ -3506,9 +3559,10 @@ const CG_ELASTIC_MATH=(()=>{
     const a=authPayload();
     return Boolean(a.handoffToken||a.authAccessToken||(a.authEmail&&a.authPassword));
   }
-  async function pageApi(action,extra){
+  async function pageApi(action,extra,opts){
     const response=await fetch(HANDOFF_ENDPOINT,{
       method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",
+      keepalive:Boolean(opts&&opts.keepalive),
       body:JSON.stringify({action,...authPayload(),...(extra||{})})
     });
     return readHandoffResponse(response,"Falha na página do contrato");
@@ -3525,6 +3579,7 @@ const CG_ELASTIC_MATH=(()=>{
     return tenant+periodo;
   }
   function collectSnapshot(){
+    if(window.cgCleanSignerChannels)window.cgCleanSignerChannels();
     const fields={};
     document.querySelectorAll("#contratoForm input[id],#contratoForm select[id],#contratoForm textarea[id]").forEach(el=>{
       if(el.id==="contractTextEditor")return;
@@ -3564,6 +3619,7 @@ const CG_ELASTIC_MATH=(()=>{
       row.querySelector(".ptarget").value=item.target||"owner";
     });
     if(window.cgSetExtraSigners)window.cgSetExtraSigners(dados.extras||[]);
+    if(window.cgCleanSignerChannels)window.cgCleanSignerChannels();
     if(dados.brokerResponsible&&$("brokerResponsible"))$("brokerResponsible").value=dados.brokerResponsible;
     window.__cgEditedText=dados.editedText||null;
     window.__cgEditedSnapshot=null;
@@ -3574,6 +3630,85 @@ const CG_ELASTIC_MATH=(()=>{
     document.querySelector("#contratoForm")?.dispatchEvent(new Event("input",{bubbles:true}));
     if(window.cgRenderSignersSummary)window.cgRenderSignersSummary();
   }
+  /* ===== Sincronização da página aberta =====
+   * Toda alteração na página do contrato salva sozinha no mesmo slug
+   * (debounce curto + descarrego ao ocultar/fechar). Reabrir volta
+   * com a alteração mais recente. A trava de versão (baseUpdatedAt)
+   * impede uma tela velha de sobrescrever salvamento mais novo. */
+  let syncEnabled=false,syncBaseUpdatedAt="",syncLastSaved="",syncTimer=null,
+      syncSaving=false,syncConflict=false,syncRetryTimer=null;
+  function snapshotKey(dados){
+    const copy={...(dados||{})};delete copy.savedAt;
+    return JSON.stringify(copy);
+  }
+  function syncPill(state){
+    let pill=$("cgSyncPill");
+    if(!pill){
+      pill=document.createElement("div");
+      pill.id="cgSyncPill";pill.className="cg-sync-pill no-print";
+      pill.setAttribute("role","status");
+      document.body.appendChild(pill);
+    }
+    const wifi='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M2.5 9a15 15 0 0 1 19 0"/><path d="M5.5 12.5a10.5 10.5 0 0 1 13 0"/><path d="M8.6 16a6 6 0 0 1 6.8 0"/><circle cx="12" cy="19.4" r="1.15" fill="currentColor" stroke="none"/></svg>';
+    const check='<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5 9.5 18 20 6.5"/></svg>';
+    const reload='<svg class="cg-sync-spin" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 3v4h-4"/></svg>';
+    const alert='<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 4v10"/><circle cx="12" cy="19" r="1.2" fill="currentColor" stroke="none"/></svg>';
+    if(state==="saving"){pill.innerHTML=reload;pill.title="Sincronizando";pill.setAttribute("aria-label","Sincronizando")}
+    else if(state==="error"){pill.innerHTML=wifi+alert;pill.title="Não sincronizou — tentando de novo";pill.setAttribute("aria-label","Não sincronizou, tentando de novo")}
+    else if(state==="conflict"){pill.innerHTML=wifi+alert;pill.title="Há uma versão mais recente salva";pill.setAttribute("aria-label","Há uma versão mais recente salva")}
+    else{pill.innerHTML=wifi+check;pill.title="Sincronizado";pill.setAttribute("aria-label","Sincronizado")}
+    pill.dataset.state=state;
+  }
+  function enableSync(updatedAt){
+    syncEnabled=Boolean(currentSlug);
+    syncBaseUpdatedAt=updatedAt||"";
+    syncConflict=false;
+    syncLastSaved=snapshotKey(collectSnapshot());
+    if(syncEnabled)syncPill("saved");
+  }
+  async function syncSave(keepalive){
+    if(!syncEnabled||!currentSlug||syncConflict||!hasAuth())return;
+    if(syncSaving&&!keepalive){scheduleSync(400);return}
+    const dados=collectSnapshot(),key=snapshotKey(dados);
+    if(key===syncLastSaved){syncPill("saved");return}
+    syncSaving=true;syncPill("saving");
+    try{
+      const data=await pageApi("page-save",
+        {slug:currentSlug,titulo:titulo(),dados,baseUpdatedAt:syncBaseUpdatedAt,autosave:true},
+        {keepalive:Boolean(keepalive)});
+      syncBaseUpdatedAt=data.updated_at||syncBaseUpdatedAt;
+      syncLastSaved=key;
+      lastSavedIdentity=identity();
+      syncPill("saved");
+      if(snapshotKey(collectSnapshot())!==syncLastSaved)scheduleSync(400);
+    }catch(e){
+      if(e.status===409||e.data?.conflict){
+        syncConflict=true;syncPill("conflict");
+        showBox('<p class="hint" style="color:var(--theme-red,#b52332)"><b>Há uma versão mais recente desta página salva.</b> '
+          +'Sua edição nesta tela não foi apagada nem sobrescreveu a mais recente. Recarregue a página para ver a versão mais recente.</p>');
+      }else{
+        /* Falha de rede não apaga a edição nem trava o uso: tenta de novo. */
+        syncPill("error");
+        clearTimeout(syncRetryTimer);
+        syncRetryTimer=setTimeout(()=>syncSave(false),5000);
+      }
+    }finally{syncSaving=false}
+  }
+  function scheduleSync(delay){
+    if(!syncEnabled||syncConflict)return;
+    clearTimeout(syncTimer);
+    syncTimer=setTimeout(()=>syncSave(false),delay==null?1200:delay);
+  }
+  document.querySelector("#contratoForm")?.addEventListener("input",()=>scheduleSync());
+  document.querySelector("#contratoForm")?.addEventListener("change",()=>scheduleSync());
+  document.addEventListener("click",e=>{
+    if(e.target.closest("#btnAddSigner,[data-extra-remove],#signerOrderToggle"))setTimeout(()=>scheduleSync(300),60);
+  });
+  document.addEventListener("pointerup",()=>{if(syncEnabled)setTimeout(()=>scheduleSync(600),60)});
+  document.addEventListener("visibilitychange",()=>{
+    if(document.visibilityState==="hidden"){clearTimeout(syncTimer);syncSave(true)}
+  });
+  window.addEventListener("pagehide",()=>{clearTimeout(syncTimer);syncSave(true)});
   function showBox(html){
     let box=$("contractPageBox");
     if(!box){
@@ -3594,7 +3729,7 @@ const CG_ELASTIC_MATH=(()=>{
   function savedHtml(slug,updated){
     const url=pageUrl(slug);
     return '<p class="hint" style="color:var(--theme-green,#26734d)"><b>Página do contrato '+(updated?"atualizada":"criada")+' ✓</b> '
-      +'Ela fica no ar, 100% preenchida, até você tirar. Se precisar alterar algo, abra a página, mexa e gere de novo — ela se atualiza.</p>'
+      +'</p>'
       +'<p class="hint" style="word-break:break-all">'+esc(url)+'</p>'
       +'<div style="display:flex;gap:8px;flex-wrap:wrap">'
       +'<button type="button" class="btn secondary" data-copy-page="'+esc(url)+'">Copiar link</button>'
@@ -3606,7 +3741,8 @@ const CG_ELASTIC_MATH=(()=>{
     try{
       await pageApi("page-delete",{slug});
       if(slug===currentSlug){
-        currentSlug="";lastSavedIdentity="";
+        currentSlug="";lastSavedIdentity="";syncEnabled=false;
+        document.getElementById("cgSyncPill")?.remove();
         try{sessionStorage.removeItem("cgContractPage")}catch(e){}
       }
       showBox('<p class="hint"><b>Página tirada do ar ✓</b> O link não abre mais.</p>');
@@ -3623,8 +3759,10 @@ const CG_ELASTIC_MATH=(()=>{
     const id=identity();
     const slugToUpdate=currentSlug&&(params.get("contrato")||id===lastSavedIdentity)?currentSlug:"";
     try{
-      const data=await pageApi("page-save",{slug:slugToUpdate,titulo:titulo(),dados:collectSnapshot()});
+      const data=await pageApi("page-save",{slug:slugToUpdate,titulo:titulo(),dados:collectSnapshot(),
+        ...(slugToUpdate&&syncEnabled?{baseUpdatedAt:syncBaseUpdatedAt}:{})});
       currentSlug=data.slug;lastSavedIdentity=id;
+      enableSync(data.updated_at||syncBaseUpdatedAt);
       try{sessionStorage.setItem("cgContractPage",JSON.stringify({slug:currentSlug,identity:id}))}catch(e){}
       showBox(savedHtml(data.slug,data.updated));
       loadList();
@@ -3686,8 +3824,9 @@ const CG_ELASTIC_MATH=(()=>{
       const data=await pageApi("page-load",{slug});
       applySnapshot(data.page.dados);
       currentSlug=slug;lastSavedIdentity=identity();
+      enableSync(data.page.updated_at||"");
       showBox('<p class="hint" style="color:var(--theme-green,#26734d)"><b>Contrato salvo aberto ✓</b> '
-        +esc(data.page.titulo||"")+' — tudo preenchido do jeito que foi gerado. Altere o que precisar e gere de novo: esta página se atualiza.</p>'
+        +esc(data.page.titulo||"")+'</p>'
         +'<div style="display:flex;gap:8px;flex-wrap:wrap">'
         +'<button type="button" class="btn secondary" data-copy-page="'+esc(pageUrl(slug))+'">Copiar link</button>'
         +'<button type="button" class="btn secondary" data-page-down="'+esc(slug)+'">Tirar do ar (admin)</button></div>');
