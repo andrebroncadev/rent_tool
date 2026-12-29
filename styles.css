@@ -392,3 +392,31 @@ html[data-theme="dark"] .cg-date-day.is-endpoint small{color:#1a1a1a}
 .signer-evidences label{min-height:40px;cursor:pointer}
 .signer-evidences input[type="checkbox"]{width:20px;height:20px;flex:0 0 auto;cursor:pointer}
 .signer-evidences input[type="checkbox"]:disabled{cursor:not-allowed;opacity:.45}
+
+/* CG pelo BancoImob: signatários em dobra na parte 7, ordem arrastável */
+.signer-card{border:1px solid var(--theme-line,#d8d6d0);border-radius:14px;margin-top:10px;background:var(--theme-surface,#fffefa);overflow:hidden}
+.signer-card-head{display:flex;align-items:stretch}
+.signer-card-toggle{flex:1;display:flex;align-items:center;gap:8px;min-height:52px;padding:10px 12px;border:0;background:transparent;color:var(--theme-text,var(--ink));font:inherit;text-align:left;cursor:pointer}
+.signer-card-title{font-weight:800;overflow-wrap:anywhere}
+.signer-card-status{margin-left:auto;font-size:.82rem;font-weight:800;white-space:nowrap}
+.signer-card:not(.cg-fold-closed) .cg-chevron{transform:rotate(0deg)}
+.signer-card.cg-fold-closed .cg-chevron{transform:rotate(-90deg)}
+.signer-card-body{padding:4px 12px 14px}
+.signer-group-chip{font-size:.72rem;font-weight:800;padding:3px 8px;border-radius:999px;background:var(--theme-surface-2,#e9e8e5);color:var(--theme-navy,#17324f);white-space:nowrap}
+.signer-drag-handle{display:none;border:0;background:transparent;color:var(--theme-muted,#6f7075);font-size:20px;padding:0 6px 0 12px;cursor:grab;touch-action:none}
+#signerCards.cg-order-on .signer-drag-handle{display:block}
+#signerCards.cg-order-on .signer-card{margin-top:6px}
+#signerCards.cg-order-on .signer-card.cg-grouped{border-left:4px solid var(--theme-gold,#b49350)}
+#signerCards.cg-order-on .signer-card.cg-grouped:not(.cg-group-first){margin-top:2px;border-top-left-radius:4px;border-top-right-radius:4px}
+#signerCards.cg-order-on .signer-card.cg-grouped:not(.cg-group-last){border-bottom-left-radius:4px;border-bottom-right-radius:4px}
+.signer-card.cg-dragging{position:fixed;z-index:9998;box-shadow:0 14px 34px rgba(23,50,79,.28);opacity:.96;pointer-events:none}
+.signer-card.cg-join-target{outline:3px solid var(--theme-gold,#b49350);outline-offset:-3px}
+.signer-drag-placeholder{border:2px dashed var(--theme-gold,#b49350);border-radius:14px;margin-top:6px}
+.signer-order-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;padding:12px;border:1px solid var(--theme-line,#d8d6d0);border-radius:14px}
+.signer-order-row label{font-weight:800}
+.signer-order-row input[type="checkbox"]{width:52px;height:30px;accent-color:var(--theme-navy,#17324f);cursor:pointer;flex:0 0 auto}
+.signer-pending-line{display:flex;flex-wrap:wrap;gap:8px;align-items:center;width:100%;padding:11px 12px;border:1px solid var(--theme-line,#d8d6d0);border-radius:10px;margin-top:8px;background:var(--theme-surface,#fffefa);color:var(--theme-text,var(--ink));font:inherit;text-align:left;cursor:pointer;min-height:48px}
+#contractTextEditor{width:100%;font:inherit;line-height:1.55;padding:12px;border:1px solid var(--theme-line,#d8d6d0);border-radius:12px;background:var(--theme-surface,#fffefa);color:var(--theme-text,var(--ink))}
+@keyframes cg-shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-7px)}40%{transform:translateX(7px)}60%{transform:translateX(-5px)}80%{transform:translateX(5px)}}
+.cg-shake{animation:cg-shake .55s ease}
+@media(prefers-reduced-motion:reduce){.cg-shake{animation:none}}

@@ -4,6 +4,10 @@ let ownerType="pf",seq=0,currentLogo=null;
 const HANDOFF_ENDPOINT="https://bancoimob-bronca.vercel.app/api/contract-handoff";
 const BANCOIMOB_BASE="https://bancoimob-bronca.vercel.app";
 let handoffToken=null,previewWindow=null;
+/* CG pelo BancoImob: handoff do imóvel, passe do ADM ou página de
+ * contrato gerado. Fora disso é o CG normal, que não muda. */
+const CG_VIA_BI=(()=>{const q=new URLSearchParams(location.search);return Boolean(q.get("handoff")||q.get("sso")||q.get("contrato"))})();
+window.CG_VIA_BI=CG_VIA_BI;
 let agencyPresets={};
 try{agencyPresets=JSON.parse(localStorage.getItem("cgAgencyPresets")||"{}")||{}}catch(e){agencyPresets={}}
 function rememberAgencyPresets(presets){
@@ -20,13 +24,22 @@ function applyBrokerPreset(code){
   if(preset.accountType)$("brokerAccountType").value=preset.accountType;
   if(preset.account!==undefined)$("brokerAccount").value=preset.account||"";
   if(preset.pix!==undefined)$("brokerPix").value=preset.pix||"";
+  if(preset.pixHolder!==undefined&&$("brokerPixHolder"))$("brokerPixHolder").value=preset.pixHolder||"";
 }
 
 function d(s){return(s||"").replace(/\D/g,"")}
 /* Teleporte: a página pula direto (sem deslizar) até o campo que está
  * impedindo de gerar/enviar, foca nele e destaca por alguns segundos. */
+function cgShake(el){
+  if(!el)return;
+  el.classList.remove("cg-shake");void el.offsetWidth;el.classList.add("cg-shake");
+  setTimeout(()=>el.classList.remove("cg-shake"),900);
+}
+window.cgShake=cgShake;
 function cgTeleportTo(el){
   if(!el)return;
+  const fold=el.closest?.(".signer-card.cg-fold-closed");
+  if(fold&&window.cgOpenSignerFold)window.cgOpenSignerFold(fold);
   const card=el.closest?.(".card.cg-collapsed");
   if(card){
     card.classList.remove("cg-collapsed");
@@ -44,6 +57,8 @@ function cgTeleportTo(el){
 }
 window.cgTeleportTo=cgTeleportTo;
 function v(i){const e=$(i);return e?(e.value||"").trim():""}
+function cgTime(id){return v(id)||(CG_VIA_BI?"14:00":"")}
+if(CG_VIA_BI){if($("checkinTime"))$("checkinTime").value="14:00";if($("checkoutTime"))$("checkoutTime").value="14:00"}
 // Lê valores monetários digitados no padrão brasileiro, com ou sem prefixo R$.
 function moneyNumber(value){const raw=String(value??"").trim().replace(/[^0-9,.-]/g,"");if(!raw)return 0;const normalized=raw.includes(",")?raw.replace(/\./g,"").replace(",","."):raw;const n=Number(normalized);return Number.isFinite(n)?n:0}
 function moneyValue(id){return moneyNumber($(id)?.value)}
@@ -248,27 +263,42 @@ function bankRuns(prefix){
   if(agency)out.push({text:", Agência: ",bold:true},{text:agency,bold:false});
   if(account)out.push({text:", Conta "+conta+": ",bold:true},{text:account,bold:false});
   if(pix)out.push({text:", PIX: ",bold:true},{text:pix,bold:false});
+  const holder=prefix==="broker"?v("brokerPixHolder"):"";
+  if(holder)out.push({text:", titular da conta: ",bold:true},{text:holder,bold:false});
   return out;
 }
 function ownerRuns(){
   if(ownerType==="pf"){
+    const rg=v("ownerPfRg");
     return [
       {text:v("ownerPfName"),bold:false},{text:", ",bold:false},{text:v("ownerPfCivil"),bold:false},{text:", ",bold:false},{text:v("ownerPfJob"),bold:false},
-      {text:", RG ",bold:true},{text:v("ownerPfRg"),bold:false},{text:" e CPF ",bold:true},{text:v("ownerPfCpf"),bold:false}
+      ...(CG_VIA_BI&&!rg?[]:[{text:", RG ",bold:true},{text:rg,bold:false}]),
+      {text:" e CPF ",bold:true},{text:v("ownerPfCpf"),bold:false}
     ];
   }
+  const rg=v("ownerRg");
   return [
     {text:v("ownerName"),bold:false},{text:", ",bold:false},{text:"CNPJ ",bold:true},{text:v("ownerCnpj"),bold:false},
     {text:" Representante legal: ",bold:true},{text:v("ownerRep"),bold:false},
-    {text:" RG ",bold:true},{text:v("ownerRg"),bold:false},{text:" e inscrito no CPF ",bold:true},{text:v("ownerCpf"),bold:false}
+    ...(CG_VIA_BI&&!rg?[]:[{text:" RG ",bold:true},{text:rg,bold:false}]),
+    {text:" e inscrito no CPF ",bold:true},{text:v("ownerCpf"),bold:false}
   ];
 }
 function tenantRuns(){
+  const rg=v("tenantRg");
   return [
     {text:v("tenantName"),bold:false},{text:", ",bold:false},{text:v("tenantCivil"),bold:false},{text:", ",bold:false},{text:v("tenantJob"),bold:false},
-    {text:", portador do RG ",bold:true},{text:v("tenantRg"),bold:false},{text:" inscrito no CPF: ",bold:true},{text:v("tenantCpf"),bold:false},
+    ...(CG_VIA_BI&&!rg?[{text:", inscrito no CPF: ",bold:true}]
+      :[{text:", portador do RG ",bold:true},{text:rg,bold:false},{text:" inscrito no CPF: ",bold:true}]),
+    {text:v("tenantCpf"),bold:false},
     {text:", residente e domiciliado à ",bold:false},{text:addr("tenant"),bold:false}
   ];
+}
+/* Testemunhas que existem de verdade (adicionadas): sem testemunha,
+ * o bloco de testemunhas nem aparece no contrato do fluxo BI. */
+function cgWitnessNames(){
+  if(window.cgExtraSigners)try{window.cgExtraSigners()}catch(e){}
+  return [v("w1Name"),v("w2Name")].filter(Boolean);
 }
 function addPdfFooter(doc){
   for(let p=1;p<=doc.getNumberOfPages();p++){
@@ -305,10 +335,10 @@ async function pdf(previewOnly=false){
   const nights=+$("nights").value||0,clean=moneyValue("cleanValue")||0,rent=moneyValue("rentValue")||0,total=rent+clean;
   richText(doc,"PRAZO: ",[
     {text:nights+" ("+words(nights)+" diárias)",bold:true},
-    {text:" Iniciando a partir das ",bold:false},{text:v("checkinTime")+" horas",bold:true},
+    {text:" Iniciando a partir das ",bold:false},{text:cgTime("checkinTime")+" horas",bold:true},
     {text:" do dia ",bold:false},{text:br(v("checkin")),bold:true},
     {text:" sendo a saída no dia ",bold:false},{text:br(v("checkout")),bold:true},
-    {text:" até as ",bold:false},{text:v("checkoutTime")+" horas",bold:true},
+    {text:" até as ",bold:false},{text:cgTime("checkoutTime")+" horas",bold:true},
     {text:", oportunidade em que o LOCATÁRIO",bold:false},{text:" devolverá as chaves na ",bold:false},{text:v("keyPlace"),bold:true},
     {text:", obrigando-se a restituir o imóvel locado no perfeito estado de conservação em que o recebeu. Será incluso no valor total desta locação, a taxa de limpeza de ",bold:false},
     {text:moneyText(clean),bold:true},{text:" que será depositada junto com o valor da reserva do imóvel.",bold:false}
@@ -369,8 +399,12 @@ installments.forEach((x,i)=>{
   s.y+=14;doc.setFont("helvetica","normal");doc.setFontSize(10);
   doc.text("LOCADOR:",76,s.y,{align:"center"});doc.text("LOCATÁRIO:",137,s.y,{align:"center"});s.y+=15;
   doc.text("________________________",52,s.y);doc.text("________________________",126,s.y);s.y+=12;
-  doc.setFont("helvetica","bold");doc.text("TESTEMUNHAS:",31,s.y);s.y+=12;doc.setFont("helvetica","normal");
-  doc.text("1ª____________________",31,s.y);doc.text("2ª____________________",128,s.y);
+  const witnesses=CG_VIA_BI?cgWitnessNames():["1","2"];
+  if(witnesses.length){
+    doc.setFont("helvetica","bold");doc.text("TESTEMUNHAS:",31,s.y);s.y+=12;doc.setFont("helvetica","normal");
+    doc.text("1ª____________________",31,s.y);
+    if(witnesses.length>1)doc.text("2ª____________________",128,s.y);
+  }
 
   addPdfFooter(doc);
   if(previewOnly)return doc.output("blob");
@@ -393,9 +427,9 @@ async function saveDocx(){
   children.push(docxParagraph(D,"LOCATÁRIO: ",[...tenantRuns(),{text:".",bold:false}]));
   children.push(docxParagraph(D,"IMÓVEL: ",[{text:addr("property")+(v("propertyCondo")?" "+v("propertyCondo"):""),bold:true},{text:".",bold:false}]));
   children.push(docxParagraph(D,"PRAZO: ",[
-    {text:nights+" ("+words(nights)+" diárias)",bold:true},{text:" Iniciando a partir das ",bold:false},{text:v("checkinTime")+" horas",bold:true},
+    {text:nights+" ("+words(nights)+" diárias)",bold:true},{text:" Iniciando a partir das ",bold:false},{text:cgTime("checkinTime")+" horas",bold:true},
     {text:" do dia ",bold:false},{text:br(v("checkin")),bold:true},{text:" sendo a saída no dia ",bold:false},{text:br(v("checkout")),bold:true},
-    {text:" até as ",bold:false},{text:v("checkoutTime")+" horas",bold:true},{text:", oportunidade em que o LOCATÁRIO devolverá as chaves na ",bold:false},
+    {text:" até as ",bold:false},{text:cgTime("checkoutTime")+" horas",bold:true},{text:", oportunidade em que o LOCATÁRIO devolverá as chaves na ",bold:false},
     {text:v("keyPlace"),bold:true},{text:", obrigando-se a restituir o imóvel locado no perfeito estado de conservação em que o recebeu. Será incluso no valor total desta locação, a taxa de limpeza de ",bold:false},
     {text:moneyText(clean),bold:true},{text:" que será depositada junto com o valor da reserva do imóvel.",bold:false}
   ]));
@@ -435,8 +469,11 @@ async function saveDocx(){
   children.push(new D.Paragraph({spacing:{before:240,after:120},children:[new D.TextRun({text:"São Sebastião /SP, "+longDate(v("contractDate"))+".",font:"Arial",size:21})]}));
   children.push(new D.Paragraph({spacing:{before:240,after:120},children:[new D.TextRun({text:"LOCADOR:                                      LOCATÁRIO:",font:"Arial",size:21,bold:true})]}));
   children.push(new D.Paragraph({spacing:{after:160},children:[new D.TextRun({text:"________________________                    ________________________",font:"Arial",size:21})]}));
-  children.push(new D.Paragraph({children:[new D.TextRun({text:"TESTEMUNHAS:",font:"Arial",size:21,bold:true})]}));
-  children.push(new D.Paragraph({spacing:{after:100},children:[new D.TextRun({text:"1ª____________________                         2ª____________________",font:"Arial",size:21})]}));
+  const witnessesDocx=CG_VIA_BI?cgWitnessNames():["1","2"];
+  if(witnessesDocx.length){
+    children.push(new D.Paragraph({children:[new D.TextRun({text:"TESTEMUNHAS:",font:"Arial",size:21,bold:true})]}));
+    children.push(new D.Paragraph({spacing:{after:100},children:[new D.TextRun({text:witnessesDocx.length>1?"1ª____________________                         2ª____________________":"1ª____________________",font:"Arial",size:21})]}));
+  }
 
   let headerChildren=[new D.Paragraph({alignment:D.AlignmentType.CENTER,children:[new D.TextRun({text:"Erica Bronca",bold:true,font:"Arial",size:16})]}),new D.Paragraph({alignment:D.AlignmentType.CENTER,spacing:{after:60},children:[new D.TextRun({text:"CRECI: 199.167-F",bold:true,font:"Arial",size:16})]})];
   try{const img=await fetch("8cfe7577-9f1e-4c6e-b5e7-e9bb65569ef7.png").then(r=>r.arrayBuffer());headerChildren.unshift(new D.Paragraph({alignment:D.AlignmentType.CENTER,children:[new D.ImageRun({data:img,type:"png",transformation:{width:74,height:57}})]}))}catch(e){}
@@ -492,7 +529,7 @@ function collectPropertyDetails(){
   return {cep:v("propertyCep"),logradouro:v("propertyStreet"),numero:v("propertyNumber"),complemento:v("propertyComp"),bairro:v("propertyBairro"),condominio:v("propertyCondo"),cidade:v("propertyCity"),uf:v("propertyUf")};
 }
 function collectAgency(){
-  const agency={bankCode:v("brokerBankCode"),agency:v("brokerAgency"),accountType:v("brokerAccountType"),account:v("brokerAccount"),pix:v("brokerPix")};
+  const agency={bankCode:v("brokerBankCode"),agency:v("brokerAgency"),accountType:v("brokerAccountType"),account:v("brokerAccount"),pix:v("brokerPix"),pixHolder:v("brokerPixHolder")};
   if(agencyPresets&&Object.keys(agencyPresets).length)agency.presets=agencyPresets;
   return agency;
 }
@@ -634,6 +671,8 @@ async function initBancoImobHandoff(){
       $("checkout").min=handoffDates.checkin;
       dates();
     }
+    $("checkinTime").value=(handoffDates&&handoffDates.checkinTime)||"14:00";
+    $("checkoutTime").value=(handoffDates&&handoffDates.checkoutTime)||"14:00";
     const agency=data.agencyProfile||null;
     if(agency){
       rememberAgencyPresets(agency.presets);
@@ -642,9 +681,11 @@ async function initBancoImobHandoff(){
       if(agency.accountType)$("brokerAccountType").value=agency.accountType;
       $("brokerAccount").value=agency.account||"";
       $("brokerPix").value=agency.pix||"";
+      if($("brokerPixHolder"))$("brokerPixHolder").value=agency.pixHolder||"";
     }
     const nickname=property.title||"anúncio BancoImob";
     const adUrl=property.id?BANCOIMOB_BASE+"/imovel/"+encodeURIComponent(property.id):"";
+    document.querySelector("#contratoForm")?.dispatchEvent(new Event("input",{bubbles:true}));
     status.innerHTML="Referência do imóvel: "+(adUrl?'<a href="'+esc(adUrl)+'" target="_blank" rel="noopener">'+esc(nickname)+"</a>":esc(nickname))+" · Os dados do contrato permanecem neste Contract Generator.";
   }catch(error){
     status.textContent=error.message||"Não foi possível carregar a referência do BancoImob.";
@@ -734,6 +775,7 @@ initBancoImobHandoff();
     });
     document.querySelectorAll(".installment").forEach(x=>x.remove());seq=0;window.cgHideUndo?.();
     if($("cautionValue")){$("cautionValue").value="5000";formatMoneyField($("cautionValue"))}
+    if(CG_VIA_BI){$("checkinTime").value="14:00";$("checkoutTime").value="14:00"}
     document.querySelector('[data-owner-type="pf"]')?.click();
     selectedOwner="";
     try{localStorage.removeItem(DRAFT_KEY)}catch(e){}
@@ -895,9 +937,13 @@ initBancoImobHandoff();
   function signerBlock(prefix,values){
     const s=values||{};
     const ev=s.evidences||{};
+    const channel=(s.auth||"email")==="whatsapp"?"whatsapp":"email";
     return `
     <div class="signer-contact" data-signer-block="${prefix}">
-      <p class="hint" style="margin:12px 0 6px"><b>Assinatura no Clicksign</b></p>
+      ${CG_VIA_BI?`<div class="toggle-row no-print" role="group" aria-label="Canal de assinatura" style="margin:4px 0 10px">
+        <button class="pill${channel==="email"?" active":""}" type="button" data-channel="email">E-mail</button>
+        <button class="pill${channel==="whatsapp"?" active":""}" type="button" data-channel="whatsapp">WhatsApp</button>
+      </div>`:'<p class="hint" style="margin:12px 0 6px"><b>Assinatura no Clicksign</b></p>'}
       <div class="grid">
         <div class="field c6"><label for="${prefix}SignEmail">E-mail do signatário</label>
           <input id="${prefix}SignEmail" data-optional="1" type="email" placeholder="nome@email.com" autocomplete="email" inputmode="email" value="${esc(s.email||"")}">
@@ -909,7 +955,7 @@ initBancoImobHandoff();
           <select id="${prefix}SignType" data-optional="1">${options(TYPES,s.type||"witness")}</select></div>
         <div class="field c4"><label for="${prefix}SignAuth">Autenticação</label>
           <select id="${prefix}SignAuth" data-optional="1">${options(AUTHS,s.auth||"email")}</select></div>
-        <div class="field c4"><label for="${prefix}SignGroup">Ordem na fila</label>
+        <div class="field c4"${CG_VIA_BI?' style="display:none"':""}><label for="${prefix}SignGroup">Ordem na fila</label>
           <input id="${prefix}SignGroup" data-optional="1" type="number" min="1" max="20" step="1" inputmode="numeric" value="${esc(s.group||1)}">
           <div class="status">Mesmo número assina junto; maior só depois do grupo anterior. Tudo 1 = sem fila.</div></div>
       </div>
@@ -924,15 +970,24 @@ initBancoImobHandoff();
     if(!sec||document.querySelector('[data-signer-block="'+prefix+'"]'))return;
     sec.insertAdjacentHTML("beforeend",signerBlock(prefix,{type}));
   }
-  mount("#sec-locador","owner","lessor");
-  mount("#sec-locatario","tenant","lessee");
-  const brokerCard=[...document.querySelectorAll("#sec-valores .bank-card")][1];
-  if(brokerCard&&!document.querySelector('[data-signer-block="broker"]')){
-    brokerCard.insertAdjacentHTML("beforeend",
-      '<div class="grid" style="margin-top:10px"><div class="field c6"><label for="brokerSignName">Quem assina pela imobiliária</label><input id="brokerSignName" data-optional="1" placeholder="Nome do corretor"></div>'
-      +'<div class="field c6"><label for="brokerSignCpf">CPF de quem assina (Pix/certificado)</label><input id="brokerSignCpf" data-optional="1" class="cpf" maxlength="14" inputmode="numeric"></div></div>'
-      +signerBlock("broker",{type:"broker"}));
-    $("brokerSignCpf").addEventListener("input",e=>{e.target.value=cpfMask(e.target.value)});
+  const brokerBankCard=[...document.querySelectorAll("#sec-valores .bank-card")][1];
+  if(CG_VIA_BI&&brokerBankCard&&!$("brokerPixHolder")){
+    /* Titular da conta Pix: campo próprio, separado de quem assina
+     * pela imobiliária (que mora na parte 7). */
+    $("brokerPix")?.closest(".field")?.insertAdjacentHTML("afterend",
+      '<div class="field"><label for="brokerPixHolder">Titular da conta</label><input id="brokerPixHolder" data-optional="1" autocomplete="name"></div>');
+  }
+  if(!CG_VIA_BI){
+    mount("#sec-locador","owner","lessor");
+    mount("#sec-locatario","tenant","lessee");
+    const brokerCard=brokerBankCard;
+    if(brokerCard&&!document.querySelector('[data-signer-block="broker"]')){
+      brokerCard.insertAdjacentHTML("beforeend",
+        '<div class="grid" style="margin-top:10px"><div class="field c6"><label for="brokerSignName">Quem assina pela imobiliária</label><input id="brokerSignName" data-optional="1" placeholder="Nome do corretor"></div>'
+        +'<div class="field c6"><label for="brokerSignCpf">CPF de quem assina (Pix/certificado)</label><input id="brokerSignCpf" data-optional="1" class="cpf" maxlength="14" inputmode="numeric"></div></div>'
+        +signerBlock("broker",{type:"broker"}));
+      $("brokerSignCpf").addEventListener("input",e=>{e.target.value=cpfMask(e.target.value)});
+    }
   }
   function wireBlock(block){
     const prefix=block.dataset.signerBlock;
@@ -963,14 +1018,26 @@ initBancoImobHandoff();
         });
       }
     };
+    const syncChannel=()=>{
+      const channel=auth&&auth.value==="whatsapp"?"whatsapp":"email";
+      block.querySelectorAll("[data-channel]").forEach(b=>b.classList.toggle("active",b.dataset.channel===channel));
+    };
+    block.querySelectorAll("[data-channel]").forEach(b=>b.onclick=()=>{
+      if(auth){auth.value=b.dataset.channel;auth.dispatchEvent(new Event("change",{bubbles:true}))}
+      syncChannel();
+      const field=b.dataset.channel==="whatsapp"?phone:email;
+      if(field)try{field.focus({preventScroll:true})}catch(e){}
+    });
     block.addEventListener("input",()=>{validate();syncEvidences();renderSummary()});
-    block.addEventListener("change",()=>{validate();syncEvidences();renderSummary()});
-    validate();syncEvidences();
+    block.addEventListener("change",()=>{validate();syncEvidences();syncChannel();renderSummary()});
+    validate();syncEvidences();syncChannel();
   }
   /* Seção 7: quem assina + adicionar signatário (nenhuma testemunha de início). */
   const sec7=document.querySelector("#sec-assinatura .card-body");
+  const cgContratoParam=new URLSearchParams(location.search).get("contrato");
   let extras=[];
-  try{extras=JSON.parse(localStorage.getItem("cgExtraSignersV2")||"null")||null}catch(e){extras=null}
+  if(CG_VIA_BI&&!cgContratoParam)extras=[];
+  else try{extras=JSON.parse(localStorage.getItem("cgExtraSignersV2")||"null")||null}catch(e){extras=null}
   if(!extras){
     /* Migra o formato antigo (canal único) sem perder quem já estava salvo. */
     try{
@@ -986,13 +1053,47 @@ initBancoImobHandoff();
     sec7.querySelectorAll(".field").forEach(f=>{
       if(f.querySelector("#w1Name,#w1Rg,#w1Cpf,#w2Name,#w2Rg,#w2Cpf"))f.style.display="none";
     });
-    sec7.insertAdjacentHTML("beforeend",`
-      <h3 class="subhead">Quem assina no Clicksign</h3>
-      <div id="signersSummary"></div>
-      <div id="extraSigners"></div>
-      <button type="button" class="btn secondary no-print" id="btnAddSigner" style="margin-top:12px">+ Adicionar signatário</button>
-      <p class="hint">Testemunha, cônjuge ou outra parte: adicione quantos precisar. Nenhuma testemunha vem de início. Na fila, quem está no grupo 2 só recebe o convite depois que o grupo 1 assinar, e assim por diante.</p>`);
+    if(CG_VIA_BI){
+      const partyCard=(key,title,inner)=>`
+        <div class="signer-card cg-fold-closed" data-signer-key="${key}">
+          <div class="signer-card-head">
+            <button type="button" class="signer-drag-handle" data-drag-handle aria-label="Arrastar para ordenar" title="Arrastar para ordenar">≡</button>
+            <button type="button" class="signer-card-toggle" data-fold-toggle aria-expanded="false">
+              <span class="signer-card-title" data-card-title>${title}</span>
+              <span class="signer-group-chip" data-group-chip hidden></span>
+              <span class="signer-card-status" data-card-status></span>
+              <span class="cg-chevron" aria-hidden="true">⌄</span>
+            </button>
+          </div>
+          <div class="signer-card-body" data-fold-body hidden>${inner}</div>
+        </div>`;
+      sec7.insertAdjacentHTML("beforeend",`
+        <h3 class="subhead">Quem assina</h3>
+        <div id="signerCards">
+          ${partyCard("owner","Locador",signerBlock("owner",{type:"lessor"}))}
+          ${partyCard("tenant","Locatário",signerBlock("tenant",{type:"lessee"}))}
+          ${partyCard("broker","Imobiliária",
+            '<div class="grid"><div class="field c6"><label for="brokerSignName">Quem assina pela imobiliária</label><input id="brokerSignName" data-optional="1" placeholder="Nome do corretor"></div>'
+            +'<div class="field c6"><label for="brokerSignCpf">CPF de quem assina (Pix/certificado)</label><input id="brokerSignCpf" data-optional="1" class="cpf" maxlength="14" inputmode="numeric"></div></div>'
+            +signerBlock("broker",{type:"broker"}))}
+        </div>
+        <button type="button" class="btn secondary no-print" id="btnAddSigner" style="margin-top:12px">+ Adicionar signatário</button>
+        <div class="signer-order-row no-print">
+          <label for="signerOrderToggle">Ordem das assinaturas</label>
+          <input type="checkbox" id="signerOrderToggle" data-optional="1" role="switch" aria-label="Ordem das assinaturas">
+        </div>`);
+      $("brokerSignCpf")?.addEventListener("input",e=>{e.target.value=cpfMask(e.target.value)});
+    }else{
+      sec7.insertAdjacentHTML("beforeend",`
+        <h3 class="subhead">Quem assina no Clicksign</h3>
+        <div id="signersSummary"></div>
+        <div id="extraSigners"></div>
+        <button type="button" class="btn secondary no-print" id="btnAddSigner" style="margin-top:12px">+ Adicionar signatário</button>
+        <p class="hint">Testemunha, cônjuge ou outra parte: adicione quantos precisar. Nenhuma testemunha vem de início. Na fila, quem está no grupo 2 só recebe o convite depois que o grupo 1 assinar, e assim por diante.</p>`);
+    }
   }
+  let orderEnabled=false,signerGroupsList=null;
+  const newSignerUid=()=>"extra-"+Math.random().toString(36).slice(2,9);
   function readBlock(prefix){
     const evidences={};
     EVIDENCES.forEach(([key,suffix])=>{evidences[key]=Boolean($(prefix+"SignEv"+suffix)?.checked)});
@@ -1006,6 +1107,29 @@ initBancoImobHandoff();
     };
   }
   function extraHtml(s,i){
+    if(CG_VIA_BI){
+      const uid=s.uid||newSignerUid();s.uid=uid;
+      return `<div class="signer-card signer-extra cg-fold-closed" data-extra="${i}" data-signer-key="${esc(uid)}">
+        <div class="signer-card-head">
+          <button type="button" class="signer-drag-handle" data-drag-handle aria-label="Arrastar para ordenar" title="Arrastar para ordenar">≡</button>
+          <button type="button" class="signer-card-toggle" data-fold-toggle aria-expanded="false">
+            <span class="signer-card-title" data-card-title>${esc(s.name||"Signatário")}</span>
+            <span class="signer-group-chip" data-group-chip hidden></span>
+            <span class="signer-card-status" data-card-status></span>
+            <span class="cg-chevron" aria-hidden="true">⌄</span>
+          </button>
+        </div>
+        <div class="signer-card-body" data-fold-body hidden>
+        <div class="grid">
+          <div class="field c6"><label for="extra${i}Name">Nome do signatário</label><input id="extra${i}Name" data-extra-name data-optional="1" value="${esc(s.name||"")}" placeholder="Nome completo" autocomplete="name"></div>
+          <div class="field c3"><label for="extra${i}Rg">RG</label><input id="extra${i}Rg" data-extra-rg data-optional="1" value="${esc(s.rg||"")}"></div>
+          <div class="field c3"><label for="extra${i}Cpf">CPF</label><input id="extra${i}Cpf" data-extra-cpf data-optional="1" class="cpf" maxlength="14" inputmode="numeric" value="${esc(s.cpf||"")}"></div>
+        </div>
+        ${signerBlock("extra"+i,s)}
+        <button type="button" class="btn secondary no-print" data-extra-remove aria-label="Remover signatário ${esc(s.name||"")}" style="margin-top:8px">Remover signatário</button>
+        </div>
+      </div>`;
+    }
     return `<div class="signer-extra" data-extra="${i}" style="border:1px solid var(--theme-line);border-radius:12px;padding:12px;margin-top:12px">
       <div class="grid">
         <div class="field c6"><label for="extra${i}Name">Nome do signatário</label><input id="extra${i}Name" data-extra-name data-optional="1" value="${esc(s.name||"")}" placeholder="Nome completo" autocomplete="name"></div>
@@ -1017,12 +1141,16 @@ initBancoImobHandoff();
     </div>`;
   }
   function collectExtras(){
-    extras=[...document.querySelectorAll("[data-extra]")].map((box,i)=>({
-      name:box.querySelector("[data-extra-name]").value.trim(),
-      rg:box.querySelector("[data-extra-rg]").value.trim(),
-      cpf:box.querySelector("[data-extra-cpf]").value.trim(),
-      ...readBlock("extra"+i)
-    }));
+    extras=[...document.querySelectorAll("[data-extra]")].map(box=>{
+      const i=Number(box.dataset.extra);
+      return {
+        uid:box.dataset.signerKey||undefined,_index:i,
+        name:box.querySelector("[data-extra-name]").value.trim(),
+        rg:box.querySelector("[data-extra-rg]").value.trim(),
+        cpf:box.querySelector("[data-extra-cpf]").value.trim(),
+        ...readBlock("extra"+i)
+      };
+    });
     try{localStorage.setItem("cgExtraSignersV2",JSON.stringify(extras))}catch(e){}
     const witnesses=extras.filter(s=>s.type==="witness");
     [["w1Name","w1Rg","w1Cpf",witnesses[0]],["w2Name","w2Rg","w2Cpf",witnesses[1]]].forEach(([n,r,c,w])=>{
@@ -1031,9 +1159,34 @@ initBancoImobHandoff();
     return extras;
   }
   function renderExtras(){
+    if(CG_VIA_BI){
+      const wrap=$("signerCards");if(!wrap)return;
+      wrap.querySelectorAll("[data-extra]").forEach(el=>el.remove());
+      const order=signerGroupsList?flatSignerOrder():null;
+      extras.forEach((extra,i)=>{
+        if(!extra.uid)extra.uid=newSignerUid();
+        const tmp=document.createElement("div");tmp.innerHTML=extraHtml(extra,i);
+        const card=tmp.firstElementChild;
+        let anchor=null;
+        if(order){
+          const pos=order.indexOf(extra.uid);
+          for(let j=pos+1;j<order.length;j++){
+            anchor=wrap.querySelector('[data-signer-key="'+order[j]+'"]');
+            if(anchor)break;
+          }
+        }
+        if(anchor)wrap.insertBefore(card,anchor);else wrap.appendChild(card);
+      });
+      wrap.querySelectorAll("[data-extra] [data-signer-block]").forEach(wireBlock);
+      wireExtraCards(wrap);
+      return;
+    }
     const box=$("extraSigners");if(!box)return;
     box.innerHTML=extras.map(extraHtml).join("");
     box.querySelectorAll("[data-signer-block]").forEach(wireBlock);
+    wireExtraCards(box);
+  }
+  function wireExtraCards(box){
     box.querySelectorAll("[data-extra]").forEach(el=>{
       el.addEventListener("input",()=>{collectExtras();renderSummary()});
       el.addEventListener("change",()=>{collectExtras();renderSummary()});
@@ -1046,36 +1199,259 @@ initBancoImobHandoff();
         const removedName=removed.name||"";
         extras.splice(removedIndex,1);
         try{localStorage.setItem("cgExtraSignersV2",JSON.stringify(extras))}catch(e){}
-        renderExtras();collectExtras();renderSummary();
+        if(CG_VIA_BI&&signerGroupsList){
+          signerGroupsList=signerGroupsList.map(g=>g.filter(k=>k!==removed.uid)).filter(g=>g.length);
+        }
+        renderExtras();collectExtras();applySignerOrderVisual();renderSummary();
         if(window.cgShowUndo)window.cgShowUndo("Signatário removido"+(removedName?": "+removedName:""),()=>{
           collectExtras();
           extras.splice(Math.min(removedIndex,extras.length),0,removed);
-          renderExtras();collectExtras();renderSummary();
+          if(CG_VIA_BI&&signerGroupsList&&removed.uid)signerGroupsList.push([removed.uid]);
+          renderExtras();collectExtras();applySignerOrderVisual();renderSummary();
         });
       };
     });
   }
-  function partySigner(prefix,name,documentation,cpfFieldId){
+
+  /* ===== Fluxo BI: dobras, ordem drag-and-drop agrupável, pendências =====
+   * Card encolhido é o próprio item arrastável: soltar entre cards cria
+   * etapa própria; soltar no meio de um card entra no grupo dele
+   * (mesmo grupo assina junto, grupos em sequência, igual Clicksign). */
+  function signerCardsEl(){return $("signerCards")}
+  function cardByKey(key){return signerCardsEl()?.querySelector('[data-signer-key="'+key+'"]')}
+  function prefixOfKey(key){
+    if(["owner","tenant","broker"].includes(key))return key;
+    const card=cardByKey(key);
+    return card?"extra"+card.dataset.extra:null;
+  }
+  function flatSignerOrder(){return (signerGroupsList||[]).flat()}
+  function ensureSignerGroups(){
+    const wrap=signerCardsEl();if(!wrap)return;
+    const keys=[...wrap.querySelectorAll("[data-signer-key]")].map(c=>c.dataset.signerKey);
+    if(!signerGroupsList){
+      const byGroup=new Map();
+      keys.forEach(key=>{
+        const prefix=prefixOfKey(key);
+        const g=Math.max(1,Math.trunc(Number(prefix?v(prefix+"SignGroup"):1)||1));
+        if(!byGroup.has(g))byGroup.set(g,[]);
+        byGroup.get(g).push(key);
+      });
+      signerGroupsList=[...byGroup.entries()].sort((a,b)=>a[0]-b[0]).map(([,ks])=>ks);
+    }
+    const known=new Set(flatSignerOrder());
+    keys.forEach(key=>{if(!known.has(key))signerGroupsList.push([key])});
+    signerGroupsList=signerGroupsList.map(g=>g.filter(k=>keys.includes(k))).filter(g=>g.length);
+  }
+  function syncSignerGroupFields(){
+    if(!CG_VIA_BI||!orderEnabled)return;
+    ensureSignerGroups();
+    (signerGroupsList||[]).forEach((group,gi)=>{
+      group.forEach(key=>{
+        const prefix=prefixOfKey(key);
+        const field=prefix?$(prefix+"SignGroup"):null;
+        if(field)field.value=orderEnabled?gi+1:1;
+      });
+    });
+  }
+  function applySignerOrderVisual(){
+    if(!CG_VIA_BI)return;
+    const wrap=signerCardsEl();if(!wrap)return;
+    ensureSignerGroups();
+    flatSignerOrder().forEach(key=>{
+      const card=cardByKey(key);
+      if(card)wrap.appendChild(card);
+    });
+    (signerGroupsList||[]).forEach((group,gi)=>{
+      group.forEach((key,ki)=>{
+        const card=cardByKey(key);if(!card)return;
+        card.classList.toggle("cg-grouped",orderEnabled&&group.length>1);
+        card.classList.toggle("cg-group-first",orderEnabled&&ki===0);
+        card.classList.toggle("cg-group-last",orderEnabled&&ki===group.length-1);
+        const chip=card.querySelector("[data-group-chip]");
+        if(chip){chip.hidden=!orderEnabled;chip.textContent="Grupo "+(gi+1)}
+      });
+    });
+    wrap.classList.toggle("cg-order-on",orderEnabled);
+    syncSignerGroupFields();
+  }
+  function setSignerOrderEnabled(on){
+    orderEnabled=Boolean(on);
+    const toggle=$("signerOrderToggle");
+    if(toggle)toggle.checked=orderEnabled;
+    if(orderEnabled){
+      signerCardsEl()?.querySelectorAll(".signer-card").forEach(card=>closeSignerFold(card));
+    }
+    applySignerOrderVisual();
+    renderSummary();
+  }
+  function openSignerFold(card){
+    if(!card)return;
+    card.classList.remove("cg-fold-closed");
+    const body=card.querySelector("[data-fold-body]");
+    if(body)body.hidden=false;
+    card.querySelector("[data-fold-toggle]")?.setAttribute("aria-expanded","true");
+  }
+  function closeSignerFold(card){
+    if(!card)return;
+    card.classList.add("cg-fold-closed");
+    const body=card.querySelector("[data-fold-body]");
+    if(body)body.hidden=true;
+    card.querySelector("[data-fold-toggle]")?.setAttribute("aria-expanded","false");
+  }
+  window.cgOpenSignerFold=openSignerFold;
+  window.cgSignerOrderState=()=>CG_VIA_BI?{orderEnabled,groups:signerGroupsList?signerGroupsList.map(g=>[...g]):null}:null;
+  window.cgApplySignerOrderState=state=>{
+    if(!CG_VIA_BI)return;
+    if(state&&Array.isArray(state.groups)&&state.groups.length){
+      signerGroupsList=state.groups.map(g=>[...g]);
+      setSignerOrderEnabled(Boolean(state.orderEnabled));
+    }else{
+      signerGroupsList=null;
+      ensureSignerGroups();
+      const anyGroup=(signerGroupsList||[]).length>1;
+      setSignerOrderEnabled(anyGroup);
+    }
+  };
+  if(CG_VIA_BI){
+    document.addEventListener("click",e=>{
+      const toggle=e.target.closest("[data-fold-toggle]");
+      if(toggle){
+        const card=toggle.closest(".signer-card");
+        if(card.classList.contains("cg-fold-closed"))openSignerFold(card);else closeSignerFold(card);
+        return;
+      }
+      const line=e.target.closest("[data-pending-key]");
+      if(line){
+        const signer=allSigners().find(x=>x._key===line.dataset.pendingKey);
+        if(!signer)return;
+        const problem=window.cgSignerProblem?window.cgSignerProblem(signer):null;
+        const fieldId=(problem&&problem.fieldId)||signer._ids?.email||"";
+        const field=fieldId?$(fieldId):null;
+        if(field){cgTeleportTo(field);setTimeout(()=>cgShake(field),60)}
+        else{
+          const card=cardByKey(signer._key);
+          if(card){openSignerFold(card);cgTeleportTo(card)}
+        }
+      }
+    });
+    $("signerOrderToggle")?.addEventListener("change",e=>setSignerOrderEnabled(e.target.checked));
+    /* Drag com toque ou mouse, só pela alça do card encolhido. */
+    document.addEventListener("pointerdown",e=>{
+      const handle=e.target.closest("[data-drag-handle]");
+      if(!handle||!orderEnabled)return;
+      const card=handle.closest(".signer-card"),wrap=signerCardsEl();
+      if(!card||!wrap)return;
+      e.preventDefault();e.stopPropagation();
+      closeSignerFold(card);
+      const rect=card.getBoundingClientRect();
+      const offsetY=e.clientY-rect.top;
+      const placeholder=document.createElement("div");
+      placeholder.className="signer-drag-placeholder";
+      placeholder.style.height=rect.height+"px";
+      card.after(placeholder);
+      card.classList.add("cg-dragging");
+      card.style.width=rect.width+"px";
+      card.style.left=rect.left+"px";
+      card.style.top=rect.top+"px";
+      let joinKey=null,beforeKey=null;
+      const move=ev=>{
+        card.style.top=(ev.clientY-offsetY)+"px";
+        joinKey=null;beforeKey=null;
+        const cards=[...wrap.querySelectorAll(".signer-card:not(.cg-dragging)")];
+        let placed=false;
+        for(const other of cards){
+          const r=other.getBoundingClientRect();
+          if(ev.clientY<r.top+r.height*0.3){beforeKey=other.dataset.signerKey;wrap.insertBefore(placeholder,other);placed=true;break}
+          if(ev.clientY<=r.bottom-r.height*0.3){joinKey=other.dataset.signerKey;other.after(placeholder);placed=true;break}
+        }
+        if(!placed)wrap.appendChild(placeholder);
+        cards.forEach(c=>c.classList.toggle("cg-join-target",c.dataset.signerKey===joinKey));
+      };
+      const up=()=>{
+        document.removeEventListener("pointermove",move);
+        document.removeEventListener("pointerup",up);
+        document.removeEventListener("pointercancel",up);
+        const key=card.dataset.signerKey;
+        ensureSignerGroups();
+        signerGroupsList=signerGroupsList.map(g=>g.filter(k=>k!==key)).filter(g=>g.length);
+        if(joinKey){
+          const group=signerGroupsList.find(g=>g.includes(joinKey));
+          if(group)group.push(key);else signerGroupsList.push([key]);
+        }else if(beforeKey){
+          const gi=signerGroupsList.findIndex(g=>g.includes(beforeKey));
+          signerGroupsList.splice(gi<0?signerGroupsList.length:gi,0,[key]);
+        }else{
+          signerGroupsList.push([key]);
+        }
+        placeholder.remove();
+        card.classList.remove("cg-dragging");
+        card.style.width="";card.style.left="";card.style.top="";
+        wrap.querySelectorAll(".cg-join-target").forEach(c=>c.classList.remove("cg-join-target"));
+        applySignerOrderVisual();
+        renderSummary();
+        document.querySelector("#contratoForm")?.dispatchEvent(new Event("input",{bubbles:true}));
+      };
+      document.addEventListener("pointermove",move);
+      document.addEventListener("pointerup",up);
+      document.addEventListener("pointercancel",up);
+    });
+    /* Teclado na alça: setas movem o card de etapa. */
+    document.addEventListener("keydown",e=>{
+      const handle=e.target.closest?.("[data-drag-handle]");
+      if(!handle||!orderEnabled||(e.key!=="ArrowUp"&&e.key!=="ArrowDown"))return;
+      e.preventDefault();
+      const key=handle.closest(".signer-card")?.dataset.signerKey;
+      ensureSignerGroups();
+      const gi=signerGroupsList.findIndex(g=>g.includes(key));
+      if(gi<0)return;
+      const group=signerGroupsList[gi].filter(k=>k!==key);
+      signerGroupsList.splice(gi,1,...(group.length?[group]:[]));
+      const target=e.key==="ArrowUp"?Math.max(0,gi-1):Math.min(signerGroupsList.length,gi+1);
+      signerGroupsList.splice(target,0,[key]);
+      applySignerOrderVisual();renderSummary();
+      cardByKey(key)?.querySelector("[data-drag-handle]")?.focus();
+    });
+  }
+  function partySigner(prefix,name,documentation,cpfFieldId,nameFieldId){
     if(!document.querySelector('[data-signer-block="'+prefix+'"]'))return null;
-    return {name:name||"",documentation:documentation||"",...readBlock(prefix),
-      _ids:{email:prefix+"SignEmail",phone:prefix+"SignPhone",cpf:cpfFieldId||"",name:""}};
+    return {name:name||"",documentation:documentation||"",...readBlock(prefix),_key:prefix,
+      _ids:{email:prefix+"SignEmail",phone:prefix+"SignPhone",cpf:cpfFieldId||"",name:CG_VIA_BI?(nameFieldId||""):""}};
   }
   function allSigners(){
     const ownerCpf=ownerType==="pj"?v("ownerCpf"):v("ownerPfCpf");
-    return [
-      partySigner("owner",v("ownerPfName")||v("ownerName"),ownerCpf,ownerType==="pj"?"ownerCpf":"ownerPfCpf"),
-      partySigner("tenant",v("tenantName"),v("tenantCpf"),"tenantCpf"),
-      partySigner("broker",v("brokerSignName"),v("brokerSignCpf"),"brokerSignCpf"),
-      ...collectExtras().map((s,i)=>({name:s.name,documentation:s.cpf,email:s.email,phone:s.phone,
-        type:s.type,auth:s.auth,group:s.group,refusable:s.refusable,evidences:s.evidences,
-        _ids:{email:"extra"+i+"SignEmail",phone:"extra"+i+"SignPhone",cpf:"extra"+i+"Cpf",name:"extra"+i+"Name"}}))
+    const list=[
+      partySigner("owner",v("ownerPfName")||v("ownerName"),ownerCpf,ownerType==="pj"?"ownerCpf":"ownerPfCpf",ownerType==="pj"?"ownerName":"ownerPfName"),
+      partySigner("tenant",v("tenantName"),v("tenantCpf"),"tenantCpf","tenantName"),
+      partySigner("broker",v("brokerSignName"),v("brokerSignCpf"),"brokerSignCpf","brokerSignName"),
+      ...collectExtras().map((s,i)=>{
+        const idx=s._index??i;
+        return {name:s.name,documentation:s.cpf,email:s.email,phone:s.phone,
+          type:s.type,auth:s.auth,group:s.group,refusable:s.refusable,evidences:s.evidences,_key:s.uid||("extra"+idx),
+          _ids:{email:"extra"+idx+"SignEmail",phone:"extra"+idx+"SignPhone",cpf:"extra"+idx+"Cpf",name:"extra"+idx+"Name"}};
+      })
     ].filter(Boolean);
+    if(CG_VIA_BI){
+      ensureSignerGroups();
+      if(!orderEnabled)list.forEach(signer=>{signer.group=1});
+      const order=flatSignerOrder();
+      list.sort((a,b)=>{
+        const pa=order.indexOf(a._key),pb=order.indexOf(b._key);
+        return (pa<0?999:pa)-(pb<0?999:pb);
+      });
+    }
+    return list;
   }
   window.cgClicksignSigners=allSigners;
   window.cgExtraSigners=()=>collectExtras();
   window.cgSetExtraSigners=list=>{
     extras=Array.isArray(list)?list:[];
-    renderExtras();collectExtras();renderSummary();
+    if(CG_VIA_BI){
+      extras.forEach(extra=>{if(!extra.uid)extra.uid=newSignerUid()});
+      signerGroupsList=null;
+    }
+    renderExtras();collectExtras();
+    if(CG_VIA_BI)applySignerOrderVisual();
+    renderSummary();
   };
   /* O que impede este signatário de assinar do jeito escolhido
    * (mesma regra do backend), com o campo para onde teleportar. */
@@ -1103,34 +1479,60 @@ initBancoImobHandoff();
     const ready=s.name&&(s.email||s.phone)&&!window.cgSignerProblem(s);
     const contact=[s.email,s.phone].filter(Boolean).join(" · ")||"sem e-mail/telefone";
     const ev=Object.entries(s.evidences||{}).filter(([,on])=>on).map(([k])=>(EVIDENCES.find(([key])=>key===k)||[])[2]||k);
-    return '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:9px 12px;border:1px solid var(--theme-line);border-radius:10px;margin-top:8px">'
-      +'<b>'+esc(s.name||"(sem nome)")+'</b>'
+    const inner='<b>'+esc(s.name||"(sem nome)")+'</b>'
       +'<span>'+esc(typeLabel(s.type))+'</span>'
       +'<span>'+esc(authLabel(s.auth))+'</span>'
       +(s.group>1?'<span>fila: grupo '+s.group+'</span>':'')
       +(ev.length?'<span>+ '+esc(ev.join(", "))+'</span>':'')
       +'<span>'+esc(contact)+'</span>'
-      +'<span style="margin-left:auto;color:'+(ready?"var(--theme-green,#26734d)":"var(--theme-red,#b52332)")+'">'+(ready?"pronto ✓":"falta nome/contato")+'</span></div>';
+      +'<span style="margin-left:auto;color:'+(ready?"var(--theme-green,#26734d)":"var(--theme-red,#b52332)")+'">'+(ready?"pronto ✓":"falta nome/contato")+'</span>';
+    if(CG_VIA_BI)return '<button type="button" class="signer-pending-line" data-pending-key="'+esc(s._key||"")+'">'+inner+'</button>';
+    return '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:9px 12px;border:1px solid var(--theme-line);border-radius:10px;margin-top:8px">'+inner+'</div>';
   }
   window.cgSignerLine=signerLine;
   function renderSummary(){
+    if(CG_VIA_BI){
+      const fallback={owner:"Locador",tenant:"Locatário",broker:"Imobiliária"};
+      allSigners().forEach(signer=>{
+        const card=cardByKey(signer._key);if(!card)return;
+        const ready=signer.name&&(signer.email||signer.phone)&&!window.cgSignerProblem(signer);
+        const title=card.querySelector("[data-card-title]");
+        if(title)title.textContent=(signer.name||fallback[signer._key]||"Signatário")+" · "+typeLabel(signer.type);
+        const status=card.querySelector("[data-card-status]");
+        if(status){
+          status.textContent=ready?"pronto ✓":"falta preencher";
+          status.style.color=ready?"var(--theme-green,#26734d)":"var(--theme-red,#b52332)";
+        }
+      });
+      return;
+    }
     const box=$("signersSummary");if(!box)return;
     box.innerHTML=allSigners().map(signerLine).join("");
   }
   window.cgRenderSignersSummary=renderSummary;
-  document.querySelectorAll("#sec-locador [data-signer-block],#sec-locatario [data-signer-block],#sec-valores [data-signer-block]").forEach(wireBlock);
+  if(CG_VIA_BI)["owner","tenant","broker"].forEach(prefix=>{
+    const block=document.querySelector('[data-signer-block="'+prefix+'"]');
+    if(block)wireBlock(block);
+  });
+  else document.querySelectorAll("#sec-locador [data-signer-block],#sec-locatario [data-signer-block],#sec-valores [data-signer-block]").forEach(wireBlock);
   ["ownerPfName","ownerName","tenantName","brokerSignName","ownerPfCpf","ownerCpf","tenantCpf"].forEach(id=>$(id)?.addEventListener("input",renderSummary));
   $("btnAddSigner")?.addEventListener("click",()=>{
     collectExtras();
-    extras.push({name:"",rg:"",cpf:"",email:"",phone:"",type:"witness",auth:"email",group:1,refusable:false,evidences:{}});
-    renderExtras();collectExtras();renderSummary();
-    document.querySelector("[data-extra]:last-child [data-extra-name]")?.focus();
+    const uid=newSignerUid();
+    extras.push({uid,name:"",rg:"",cpf:"",email:"",phone:"",type:"witness",auth:"email",group:1,refusable:false,evidences:{}});
+    if(CG_VIA_BI&&signerGroupsList)signerGroupsList.push([uid]);
+    renderExtras();collectExtras();
+    if(CG_VIA_BI)applySignerOrderVisual();
+    renderSummary();
+    const card=CG_VIA_BI?cardByKey(uid):null;
+    if(card)openSignerFold(card);
+    (card?card.querySelector("[data-extra-name]"):document.querySelector("[data-extra]:last-child [data-extra-name]"))?.focus();
   });
   renderExtras();collectExtras();
   /* Os blocos de signatário nascem depois da restauração do rascunho:
    * reaplica os valores salvos nos campos que acabaram de aparecer. */
   try{
-    const draft=JSON.parse(localStorage.getItem("cgDraftV1")||"null");
+    const draft=(CG_VIA_BI&&!cgContratoParam)?null:JSON.parse(localStorage.getItem("cgDraftV1")||"null");
     if(draft&&draft.fields){
       document.querySelectorAll("[data-signer-block] input[id],[data-signer-block] select[id],#brokerSignName,#brokerSignCpf").forEach(el=>{
         if(!(el.id in draft.fields))return;
@@ -1142,6 +1544,7 @@ initBancoImobHandoff();
       });
     }
   }catch(e){}
+  if(CG_VIA_BI)applySignerOrderVisual();
   renderSummary();
 })();
 
@@ -1153,14 +1556,16 @@ initBancoImobHandoff();
     <section class="card no-print" id="finalSummary">
       <div class="card-title"><h2>Resumo antes de gerar</h2></div>
       <div class="card-body">
-        <h3 class="subhead">Signatários no Clicksign</h3>
+        <h3 class="subhead">${CG_VIA_BI?"Signatários":"Signatários no Clicksign"}</h3>
         <div id="finalSigners"></div>
-        <h3 class="subhead" style="margin-top:18px">Prévia do documento</h3>
-        <p class="hint">Veja como o contrato vai sair antes de gerar o PDF ou enviar para assinatura.</p>
+        <h3 class="subhead" style="margin-top:18px">${CG_VIA_BI?"Prévia do contrato":"Prévia do documento"}</h3>
+        ${CG_VIA_BI?"":'<p class="hint">Veja como o contrato vai sair antes de gerar o PDF ou enviar para assinatura.</p>'}
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button type="button" class="btn secondary" id="btnFinalPreview">Atualizar prévia</button>
-        <button type="button" class="btn primary" id="btnDraftClicksign" style="margin-left:8px">Enviar para aprovação no Clicksign</button>
-        <button type="button" class="btn secondary" id="btnSendClicksign" style="margin-left:8px">Enviar direto para assinatura</button>
-        <p class="hint" style="margin-top:8px">Na <b>aprovação</b>, o contrato sobe como rascunho no Clicksign e <b>ninguém recebe nada</b>: você confere lá, altera signatários ou o arquivo se precisar, e só então ativa o envio. No <b>direto</b>, os signatários recebem o convite na hora (respeitando a fila).</p>
+        <button type="button" class="btn primary" id="btnDraftClicksign">Enviar para aprovação no Clicksign</button>
+        <button type="button" class="btn secondary" id="btnSendClicksign">Enviar direto para assinatura</button>
+        </div>
+        ${CG_VIA_BI?"":'<p class="hint" style="margin-top:8px">Na <b>aprovação</b>, o contrato sobe como rascunho no Clicksign e <b>ninguém recebe nada</b>: você confere lá, altera signatários ou o arquivo se precisar, e só então ativa o envio. No <b>direto</b>, os signatários recebem o convite na hora (respeitando a fila).</p>'}
         <div id="clicksignResult" style="margin-top:10px"></div>
         <div id="finalPreviewBox" style="margin-top:12px"></div>
       </div>
@@ -1232,7 +1637,9 @@ initBancoImobHandoff();
         reader.onerror=reject;reader.readAsDataURL(blob);
       });
       const tenant=(v("tenantName")||"contrato").replace(/[^\wÀ-ÿ -]/g,"").trim();
-      const payloadSigners=signers.map(({_ids,...rest})=>rest);
+      const groupRemap=new Map();
+      signers.forEach(signer=>{if(!groupRemap.has(signer.group))groupRemap.set(signer.group,groupRemap.size+1)});
+      const payloadSigners=signers.map(({_ids,_key,...rest})=>({...rest,group:groupRemap.get(rest.group)||1}));
       const response=await fetch("https://bancoimob-bronca.vercel.app/api/clicksign",{
         method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({mode,filename:"Contrato de locação - "+tenant+".pdf",contentBase64,signers:payloadSigners,authEmail:window.__cgAuth?.email||'',authPassword:window.__cgAuth?.password||'',authAccessToken:window.__cgAuth?.accessToken||'',handoffToken:window.__cgAuth?.handoffToken||handoffToken||''})
@@ -1278,10 +1685,11 @@ initBancoImobHandoff();
     window.__cgTextCapture=[];
     await pdf(true);
     const parts=window.__cgTextCapture;window.__cgTextCapture=null;
+    const witnesses=CG_VIA_BI?cgWitnessNames():["1","2"];
     return "CONTRATO DE ALUGUEL DE TEMPORADA\n\n"+parts.join("\n\n")
       +"\n\nSão Sebastião /SP, "+longDate(v("contractDate"))+"."
       +"\n\nLOCADOR: ________________________    LOCATÁRIO: ________________________"
-      +"\n\nTESTEMUNHAS:\n1ª____________________    2ª____________________";
+      +(witnesses.length?"\n\nTESTEMUNHAS:\n1ª____________________"+(witnesses.length>1?"    2ª____________________":""):"");
   }
   async function pdfFromText(text){
     const J=window.jspdf.jsPDF,doc=new J({unit:"mm",format:"a4"}),logo=await loadLogo();
@@ -1308,7 +1716,50 @@ initBancoImobHandoff();
   }
   window.cgPdfFromText=pdfFromText;
   const summary=$("finalSummary .card-body");
-  if(summary&&!$("btnEditText")){
+  if(CG_VIA_BI&&summary&&!$("contractTextEditor")){
+    const box=$("finalPreviewBox");
+    box.innerHTML='<textarea id="contractTextEditor" data-optional="1" rows="22" aria-label="Prévia do contrato" placeholder="Toque em Atualizar prévia"></textarea>'
+      +'<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">'
+      +'<button type="button" class="btn secondary" id="btnResetEditedText">Voltar ao texto do formulário</button></div>'
+      +'<p class="hint" id="editedTextStatus"></p>';
+    const editor=$("contractTextEditor");
+    let previewLoaded=false,previewTimer=null;
+    async function loadPreviewText(force){
+      if(window.__cgEditedText&&!force){
+        editor.value=window.__cgEditedText;previewLoaded=true;
+        $("editedTextStatus").textContent="Texto editado — é este que gera o PDF, o DOCX e sobe para o Clicksign.";
+        return;
+      }
+      if(window.__cgEditedText&&force&&!confirm("Atualizar a prévia pelo formulário apaga sua edição do texto. Continuar?"))return;
+      const btn=$("btnFinalPreview");
+      if(btn){btn.disabled=true;btn.textContent="Gerando prévia…"}
+      try{
+        editor.value=await contractText();
+        window.__cgEditedText=null;window.__cgEditedSnapshot=null;
+        previewLoaded=true;
+        $("editedTextStatus").textContent="";
+        updateStaleBadge();
+      }finally{if(btn){btn.disabled=false;btn.textContent="Atualizar prévia"}}
+    }
+    editor.addEventListener("input",()=>{
+      window.__cgEditedText=editor.value;
+      window.__cgEditedSnapshot=formSnapshot();
+      previewLoaded=true;
+      $("editedTextStatus").textContent="Texto editado — é este que gera o PDF, o DOCX e sobe para o Clicksign.";
+      updateStaleBadge();
+    });
+    $("btnResetEditedText").onclick=()=>loadPreviewText(true);
+    const previewBtn=$("btnFinalPreview");
+    if(previewBtn)previewBtn.onclick=()=>loadPreviewText(Boolean(window.__cgEditedText));
+    /* Prévia acompanha o formulário enquanto ninguém editou o texto. */
+    document.querySelector("#contratoForm")?.addEventListener("input",e=>{
+      if(e.target===editor||window.__cgEditedText)return;
+      if(!previewLoaded&&!v("tenantName"))return;
+      clearTimeout(previewTimer);
+      previewTimer=setTimeout(()=>{if(!window.__cgEditedText)loadPreviewText(false)},900);
+    });
+  }
+  if(!CG_VIA_BI&&summary&&!$("btnEditText")){
     $("btnFinalPreview")?.insertAdjacentHTML("afterend",
       ' <button type="button" class="btn secondary" id="btnEditText">Editar texto do contrato</button>'
       +'<div id="editTextBox" style="margin-top:12px"></div>');
@@ -1341,7 +1792,7 @@ initBancoImobHandoff();
   }
   /* Prévia e envio usam o texto editado quando ele existe. */
   const originalPreview=$("btnFinalPreview")?.onclick;
-  if($("btnFinalPreview")){
+  if(!CG_VIA_BI&&$("btnFinalPreview")){
     $("btnFinalPreview").onclick=async()=>{
       if(!window.__cgEditedText)return originalPreview&&originalPreview();
       const btn=$("btnFinalPreview"),box=$("finalPreviewBox");
@@ -1368,13 +1819,14 @@ initBancoImobHandoff();
   function updateStaleBadge(){
     let badge=$("editedStaleBadge");
     if(!editedStale()){if(badge)badge.remove();return}
-    if(!badge&&$("btnEditText")){
+    const anchor=$("btnEditText")||$("editedTextStatus");
+    if(!badge&&anchor){
       badge=document.createElement("p");
       badge.id="editedStaleBadge";badge.className="hint";
       badge.style.cssText="color:#b45309;font-weight:600";
-      $("btnEditText").insertAdjacentElement("afterend",badge);
+      anchor.insertAdjacentElement("afterend",badge);
     }
-    if(badge)badge.textContent="⚠️ O formulário mudou depois da edição do texto — o texto guardado pode estar desatualizado. Abra “Editar texto do contrato” para conferir, ou volte ao texto do formulário.";
+    if(badge)badge.textContent="⚠️ O formulário mudou depois da edição do texto — o texto guardado pode estar desatualizado. Confira a prévia ou volte ao texto do formulário.";
   }
   document.addEventListener("input",updateStaleBadge,true);
   document.addEventListener("change",updateStaleBadge,true);
@@ -2848,6 +3300,7 @@ const CG_ELASTIC_MATH=(()=>{
       ownerType,
       brokerResponsible:v("brokerResponsible"),
       editedText:window.__cgEditedText||null,
+      signerOrder:window.cgSignerOrderState?window.cgSignerOrderState():null,
       savedAt:new Date().toISOString()
     };
   }
@@ -2873,6 +3326,9 @@ const CG_ELASTIC_MATH=(()=>{
     if(dados.brokerResponsible&&$("brokerResponsible"))$("brokerResponsible").value=dados.brokerResponsible;
     window.__cgEditedText=dados.editedText||null;
     window.__cgEditedSnapshot=null;
+    if(window.cgApplySignerOrderState)window.cgApplySignerOrderState(dados.signerOrder||null);
+    const editor=$("contractTextEditor");
+    if(editor&&window.__cgEditedText)editor.value=window.__cgEditedText;
     money();dates();updateInstallmentBalances();
     document.querySelector("#contratoForm")?.dispatchEvent(new Event("input",{bubbles:true}));
     if(window.cgRenderSignersSummary)window.cgRenderSignersSummary();
