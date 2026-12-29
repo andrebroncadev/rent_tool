@@ -1500,8 +1500,14 @@ initBancoImobHandoff();
   window.cgSignerProblem=function(signer){
     const ids=signer._ids||{};
     const phoneDigits=(signer.phone||"").replace(/\D/g,"");
-    if(!signer.name||signer.name.split(/\s+/).filter(Boolean).length<2){
-      return {message:"Informe nome e sobrenome de "+(signer.name||"cada signatário")+" (a Clicksign exige nome completo).",fieldId:ids.name||""};
+    if(!signer.name||signer.name.split(/\s+/).filter(Boolean).length<2||/\d/.test(signer.name)){
+      return {message:"Informe nome e sobrenome de "+(signer.name||"cada signatário")+", sem números (a Clicksign exige nome completo).",fieldId:ids.name||""};
+    }
+    /* CPF preenchido vai para a Clicksign e precisa ser válido
+     * (dígito verificador): CPF inválido faz a API recusar o
+     * signatário inteiro. Em branco, só Pix/certificado cobra. */
+    if((signer.documentation||"").replace(/\D/g,"")&&!cpfOk(signer.documentation)){
+      return {message:"O CPF de "+signer.name+" está inválido. Confira o CPF dele aqui na página e tente de novo.",fieldId:ids.cpf};
     }
     if(signer.email&&(/^(nome|seu[-_.]?e?-?mail|email|teste|exemplo)@/i.test(signer.email)||/@(email|example|exemplo|teste)\./i.test(signer.email))){
       return {message:signer.name+": o e-mail informado é de exemplo. Informe o e-mail real do signatário.",fieldId:ids.email};
@@ -1513,8 +1519,11 @@ initBancoImobHandoff();
     if(signer.auth==="email"&&!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(signer.email||"")){
       return {message:signer.name+": autenticação por e-mail precisa de um e-mail válido.",fieldId:ids.email};
     }
-    if((signer.auth==="whatsapp"||signer.auth==="sms")&&!(phoneDigits.length===10||phoneDigits.length===11)){
-      return {message:signer.name+": autenticação por "+(signer.auth==="sms"?"SMS":"WhatsApp")+" precisa de telefone com DDD.",fieldId:ids.phone};
+    if((signer.auth==="whatsapp"||signer.auth==="sms")&&phoneDigits.length!==11){
+      return {message:signer.name+": autenticação por "+(signer.auth==="sms"?"SMS":"WhatsApp")+" precisa de celular com DDD (11 dígitos).",fieldId:ids.phone};
+    }
+    if(signer.phone&&phoneDigits.length!==11){
+      return {message:signer.name+": o telefone precisa ter DDD + 9 dígitos (11 no total) para a Clicksign aceitar.",fieldId:ids.phone};
     }
     if((signer.auth==="pix"||signer.auth==="icp_brasil")&&(signer.documentation||"").replace(/\D/g,"").length!==11){
       return {message:signer.name+": autenticação por "+(signer.auth==="pix"?"Pix":"certificado digital")+" precisa do CPF do signatário.",fieldId:ids.cpf};
@@ -1963,6 +1972,9 @@ initBancoImobHandoff();
     /* Rótulo igual ao da tela, com o contexto quando o mesmo nome se
      * repete (banco do locador x da imobiliária, parcelas, signatário). */
     if(el.id==="brokerPix")return "Pix da imobiliária";
+    if(el.id==="ownerPfCpf"||el.id==="ownerCpf")return "CPF do locador";
+    if(el.id==="tenantCpf")return "CPF do locatário";
+    if(el.id==="brokerSignCpf")return "CPF de quem assina pela imobiliária";
     const bank=el.closest(".bank-card");
     if(bank){
       const who=/imobili/i.test(bank.querySelector("h3")?.textContent||"")?" da imobiliária":" do locador";
