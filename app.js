@@ -59,6 +59,12 @@ window.cgTeleportTo=cgTeleportTo;
 function v(i){const e=$(i);return e?(e.value||"").trim():""}
 function cgTime(id){return v(id)||(CG_VIA_BI?"14:00":"")}
 if(CG_VIA_BI){if($("checkinTime"))$("checkinTime").value="14:00";if($("checkoutTime"))$("checkoutTime").value="14:00"}
+/* Fluxo BI: RG de qualquer pessoa e Pix do proprietário são opcionais
+ * de verdade (sem RG o contrato nem cita RG; sem Pix do locador o
+ * texto bancário omite o Pix dele). Nada de alerta/pendência cobrando
+ * os dois. O Pix da imobiliária continua obrigatório. */
+const CG_BI_OPTIONAL_FIELDS=["ownerPfRg","ownerRg","tenantRg","w1Rg","w2Rg","ownerPix"];
+if(CG_VIA_BI)CG_BI_OPTIONAL_FIELDS.forEach(id=>{const el=$(id);if(el)el.dataset.optional="1"});
 // Lê valores monetários digitados no padrão brasileiro, com ou sem prefixo R$.
 function moneyNumber(value){const raw=String(value??"").trim().replace(/[^0-9,.-]/g,"");if(!raw)return 0;const normalized=raw.includes(",")?raw.replace(/\./g,"").replace(",","."):raw;const n=Number(normalized);return Number.isFinite(n)?n:0}
 function moneyValue(id){return moneyNumber($(id)?.value)}
@@ -1893,6 +1899,7 @@ initBancoImobHandoff();
     document.querySelectorAll("#contratoForm input,#contratoForm select,#contratoForm textarea").forEach(el=>{
       if(el.type==="hidden"||el.type==="checkbox"||el.type==="radio"||el.type==="file")return;
       if(el.dataset.optional)return;
+      if(CG_VIA_BI&&(CG_BI_OPTIONAL_FIELDS.includes(el.id)||el.hasAttribute("data-extra-rg")))return;
       /* Escondido de propósito (PF/PJ inativo, testemunhas antigas) não
        * bloqueia; seção recolhida bloqueia e o teleporte abre ela. */
       if(el.closest(".hidden"))return;
