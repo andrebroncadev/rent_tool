@@ -3553,6 +3553,304 @@ const CG_ELASTIC_MATH=(()=>{
   });
 })();
 
+/* ===== Locatário a partir de lead + Érica/André quase prontos =====
+ * Botão "Locatário" (etapa 6): abre os leads do BancoLead com dados
+ * contratuais salvos (dobra "Dados contratuais" no BL) e tocar no
+ * card preenche locatário + signatário locatário de uma vez. Leitura
+ * com a sessão guardada do CG e a mesma regra de dono do BL: admin
+ * vê todos, cada corretor só os próprios leads (RLS por cima).
+ * Quem assina pela imobiliária e a testemunha nascem quase prontos:
+ * quem gera como corretor assina, o outro (Érica/André) já entra de
+ * testemunha; trocar quem assina troca a testemunha junto. Contato/
+ * CPF/RG preenchidos uma vez ficam salvos neste aparelho. */
+(function leadTenantAndBrokerPair(){
+  if(!CG_VIA_BI)return;
+  const WITNESS_UID="cg-testemunha-imobiliaria";
+  const PEOPLE={
+    andre:{key:"andre",label:"André Bronca",other:"erica"},
+    erica:{key:"erica",label:"Érica Bronca",other:"andre"},
+  };
+  const norm=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim().toLowerCase();
+  const personByName=name=>{
+    const n=norm(name);
+    if(n.startsWith("andre"))return "andre";
+    if(n.startsWith("erica"))return "erica";
+    return null;
+  };
+  const personByEmail=email=>{
+    const e=norm(email);
+    if(e.startsWith("erica"))return "erica";
+    if(e.startsWith("andre"))return "andre";
+    return null;
+  };
+  window.cgBrokerWitnessPair=person=>PEOPLE[person]
+    ?{broker:PEOPLE[person].label,witness:PEOPLE[PEOPLE[person].other].label}:null;
+
+  /* Perfis salvos neste aparelho (preencher uma vez, vale nas próximas). */
+  const PROFILES_KEY="cgSignerProfilesV1";
+  let profiles={};
+  try{profiles=JSON.parse(localStorage.getItem(PROFILES_KEY)||"{}")||{}}catch(e){profiles={}}
+  const saveProfiles=()=>{try{localStorage.setItem(PROFILES_KEY,JSON.stringify(profiles))}catch(e){}};
+  const profileOf=person=>profiles[person]||{};
+  function rememberProfile(person,patch){
+    if(!PEOPLE[person])return;
+    const next={...profileOf(person)};
+    Object.entries(patch||{}).forEach(([k,val])=>{if(val)next[k]=val});
+    profiles[person]=next;saveProfiles();
+  }
+  /* Telefone do perfil de corretor salvo no banco (mare_broker_profiles),
+   * quando há sessão: só preenche o que ainda não foi salvo aqui. */
+  let brokerProfilesFetched=false;
+  async function fetchBrokerProfiles(token){
+    if(brokerProfilesFetched||!token)return;
+    brokerProfilesFetched=true;
+    try{
+      const r=await fetch(CG_SUPABASE_URL+"/rest/v1/mare_broker_profiles?select=display_name,whatsapp,telefone,slug,is_active",
+        {headers:{apikey:CG_SUPABASE_KEY,Authorization:"Bearer "+token}});
+      if(!r.ok)return;
+      const rows=await r.json().catch(()=>[]);
+      (Array.isArray(rows)?rows:[]).forEach(row=>{
+        if(row.is_active===false)return;
+        const person=personByName(row.slug)||personByName(row.display_name);
+        const phone=row.whatsapp||row.telefone||"";
+        if(person&&phone&&!profileOf(person).phone&&!profileOf(person).email){
+          rememberProfile(person,{phone,channel:"whatsapp"});
+        }
+      });
+    }catch(e){}
+  }
+
+  function setField(id,value){
+    const el=$(id);if(!el)return;
+    el.value=value||"";
+    el.dispatchEvent(new Event("input",{bubbles:true}));
+    el.dispatchEvent(new Event("change",{bubbles:true}));
+  }
+  function setSignerChannel(prefix,profile){
+    const channel=profile.channel==="whatsapp"||(!profile.email&&profile.phone)?"whatsapp":"email";
+    const block=document.querySelector('[data-signer-block="'+prefix+'"]');
+    if(block)block.dataset.activeChannel=channel;
+    setField(prefix+"SignAuth",channel);
+    setField(prefix+"SignEmail",channel==="email"?(profile.email||""):"");
+    setField(prefix+"SignPhone",channel==="whatsapp"?(profile.phone||""):"");
+    if(block&&block._cgSyncChannel)block._cgSyncChannel();
+  }
+  function applyWitness(person,keepGroup){
+    const profile=profileOf(person);
+    const channel=profile.channel==="whatsapp"||(!profile.email&&profile.phone)?"whatsapp":"email";
+    const extras=(window.cgExtraSigners?window.cgExtraSigners():[]).slice();
+    const idx=extras.findIndex(s=>s.uid===WITNESS_UID);
+    const previous=idx>=0?extras[idx]:null;
+    const witness={
+      uid:WITNESS_UID,
+      name:profile.name||PEOPLE[person].label,
+      rg:profile.rg||"",cpf:profile.cpf||"",
+      email:channel==="email"?(profile.email||""):"",
+      phone:channel==="whatsapp"?(profile.phone||""):"",
+      type:"witness",auth:channel,
+      group:keepGroup&&previous?previous.group||1:1,
+      refusable:false,evidences:{},
+    };
+    if(idx>=0)extras[idx]=witness;else extras.push(witness);
+    if(window.cgSetExtraSigners)window.cgSetExtraSigners(extras);
+  }
+  function applyBroker(person,opts){
+    if(!PEOPLE[person])return;
+    const profile=profileOf(person);
+    if($("brokerResponsible"))$("brokerResponsible").value=PEOPLE[person].label;
+    setField("brokerSignName",profile.name||PEOPLE[person].label);
+    setField("brokerSignCpf",profile.cpf?cpfMask(profile.cpf):"");
+    setSignerChannel("broker",profile);
+    applyWitness(PEOPLE[person].other,!(opts&&opts.defaultOrder));
+    if(opts&&opts.defaultOrder&&window.cgApplySignerOrderState){
+      /* Padrão de uso: locatário, imobiliária e testemunha juntos;
+       * locador depois. Página salva mantém a ordem dela. */
+      window.cgApplySignerOrderState({orderEnabled:true,
+        groups:[["tenant","broker",WITNESS_UID],["owner"]]});
+    }
+    document.querySelector("#contratoForm")?.dispatchEvent(new Event("input",{bubbles:true}));
+    if(window.cgRenderSignersSummary)window.cgRenderSignersSummary();
+  }
+  window.cgApplyBrokerPerson=applyBroker;
+
+  /* Guardar o que ele preencher uma vez (contato/CPF/RG dos dois). */
+  document.addEventListener("input",e=>{
+    const id=e.target.id||"";
+    const brokerPerson=personByName(v("brokerResponsible"))||personByName(v("brokerSignName"));
+    if(brokerPerson&&["brokerSignName","brokerSignCpf","brokerSignEmail","brokerSignPhone"].includes(id)){
+      rememberProfile(brokerPerson,{
+        name:v("brokerSignName"),cpf:v("brokerSignCpf"),
+        email:v("brokerSignEmail"),phone:v("brokerSignPhone"),
+        channel:v("brokerSignPhone")&&!v("brokerSignEmail")?"whatsapp":"email",
+      });
+    }
+    const witnessBox=document.querySelector('[data-signer-key="'+WITNESS_UID+'"]');
+    if(witnessBox&&witnessBox.contains(e.target)){
+      const witnessPerson=brokerPerson?PEOPLE[brokerPerson].other:null;
+      if(witnessPerson){
+        const i=witnessBox.dataset.extra;
+        rememberProfile(witnessPerson,{
+          name:v("extra"+i+"Name"),rg:v("extra"+i+"Rg"),cpf:v("extra"+i+"Cpf"),
+          email:v("extra"+i+"SignEmail"),phone:v("extra"+i+"SignPhone"),
+          channel:v("extra"+i+"SignPhone")&&!v("extra"+i+"SignEmail")?"whatsapp":"email",
+        });
+      }
+    }
+  });
+
+  /* Trocar quem está preenchendo/assinando troca a testemunha junto. */
+  document.addEventListener("change",e=>{
+    if(e.target.id==="brokerResponsible"){
+      const person=personByName(e.target.value);
+      if(person)applyBroker(person);
+    }
+    if(e.target.id==="brokerSignName"){
+      const person=personByName(e.target.value);
+      const current=personByName(v("brokerResponsible"));
+      if(person&&person!==current)applyBroker(person);
+    }
+  });
+
+  /* Contrato novo: nasce quase pronto com quem está gerando.
+   * Página salva (?contrato=) nunca é reescrita por cima. */
+  const isSavedPage=Boolean(new URLSearchParams(location.search).get("contrato"));
+  if(!isSavedPage){
+    let tries=0;
+    const wait=setInterval(()=>{
+      tries++;
+      const email=window.__cgAuth?.email||cgReadSession()?.email||"";
+      if(email||tries>=6){
+        clearInterval(wait);
+        if(v("brokerSignName")||v("brokerResponsible"))return;
+        const extras=window.cgExtraSigners?window.cgExtraSigners():[];
+        if(extras.some(s=>s.uid===WITNESS_UID))return;
+        applyBroker(personByEmail(email)||"andre",{defaultOrder:true});
+        const token=window.__cgAuth?.accessToken||cgReadSession()?.accessToken||"";
+        fetchBrokerProfiles(token).then(()=>{
+          /* Se o telefone veio do perfil do banco e o canal ainda está
+           * vazio, completa sem apagar edição nenhuma. */
+          const person=personByName(v("brokerResponsible"))||"andre";
+          if(!v("brokerSignEmail")&&!v("brokerSignPhone"))setSignerChannel("broker",profileOf(person));
+          const witnessPerson=PEOPLE[person].other;
+          const witness=(window.cgExtraSigners?window.cgExtraSigners():[]).find(s=>s.uid===WITNESS_UID);
+          if(witness&&!witness.email&&!witness.phone)applyWitness(witnessPerson,true);
+        });
+      }
+    },500);
+  }
+
+  /* ===== Botão Locatário: leads com dados contratuais do BL ===== */
+  const temDados=d=>Boolean(d&&(d.estadoCivil||d.profissao||d.endereco||d.rg||d.cpf||d.bairro||d.cep));
+  /* Mapeamento lead -> campos do locatário + signatário (puro, testável). */
+  window.cgLeadToTenant=function(dados){
+    const d=dados||{};
+    return {
+      tenantName:d.nome||"",tenantCivil:d.estadoCivil||"",tenantJob:d.profissao||"",
+      tenantStreet:d.endereco||"",tenantRg:d.rg||"",
+      tenantCpf:d.cpf?cpfMask(d.cpf):"",tenantBairro:d.bairro||"",
+      tenantCep:d.cep?cepMask(d.cep):"",
+      tenantSignEmail:d.email||"",
+    };
+  };
+  function applyLead(lead){
+    const fields=window.cgLeadToTenant(lead.dados);
+    Object.entries(fields).forEach(([id,value])=>{
+      if(id==="tenantSignEmail")return;
+      /* Campo que o lead não tem fica como está; o "Faltam:" cobra. */
+      if(value)setField(id,value);
+    });
+    if(fields.tenantSignEmail){
+      const block=document.querySelector('[data-signer-block="tenant"]');
+      if(block)block.dataset.activeChannel="email";
+      setField("tenantSignAuth","email");
+      setField("tenantSignEmail",fields.tenantSignEmail);
+      setField("tenantSignPhone","");
+      if(block&&block._cgSyncChannel)block._cgSyncChannel();
+    }
+    /* CEP completo busca cidade/UF (só preenche campo vazio). */
+    if(fields.tenantCep&&$("tenantCep"))$("tenantCep").dispatchEvent(new Event("blur",{bubbles:true}));
+    document.querySelector("#contratoForm")?.dispatchEvent(new Event("input",{bubbles:true}));
+    if(window.cgRenderSignersSummary)window.cgRenderSignersSummary();
+  }
+  async function sessionToken(){
+    if(window.__cgAuth?.accessToken)return window.__cgAuth.accessToken;
+    const saved=cgReadSession();
+    if(!saved)return "";
+    if(saved.expiresAt&&saved.expiresAt*1000>Date.now()+30000)return saved.accessToken;
+    const data=await cgRefreshTokens(saved.refreshToken);
+    return data?.access_token||"";
+  }
+  async function fetchLeads(){
+    const token=await sessionToken();
+    if(!token)throw new Error("sem-sessao");
+    fetchBrokerProfiles(token);
+    const user=await cgFetchUser(token);
+    if(!user?.id)throw new Error("sem-sessao");
+    const r=await fetch(CG_SUPABASE_URL+"/rest/v1/bancolead_leads"
+      +"?select=id,name,created_by,dados_contratuais&dados_contratuais=not.is.null&order=name.asc&limit=500",
+      {headers:{apikey:CG_SUPABASE_KEY,Authorization:"Bearer "+token},cache:"no-store"});
+    if(!r.ok)throw new Error("falha");
+    const rows=await r.json().catch(()=>[]);
+    const isAdmin=norm(user.email)==="andrebronca60@gmail.com";
+    return (Array.isArray(rows)?rows:[])
+      .filter(row=>isAdmin||row.created_by===user.id)
+      .map(row=>({id:row.id,name:row.name||"",dados:row.dados_contratuais||{}}))
+      .filter(lead=>temDados(lead.dados));
+  }
+  function openLeadPicker(){
+    const ov=document.createElement("div");
+    ov.className="cg-overlay";
+    ov.innerHTML='<div class="cg-modal" role="dialog" aria-modal="true" aria-label="Locatário">'
+      +'<h2>Locatário</h2>'
+      +'<div class="field"><label for="cgLeadSearch">Buscar lead</label>'
+      +'<input id="cgLeadSearch" type="search" autocomplete="off"></div>'
+      +'<div class="cg-owner-list" id="cgLeadList" style="margin-top:12px"><p class="hint">Carregando…</p></div>'
+      +'<div class="cg-actions"><button type="button" class="btn secondary" data-act="close">Fechar</button></div></div>';
+    document.body.appendChild(ov);
+    const list=ov.querySelector("#cgLeadList"),search=ov.querySelector("#cgLeadSearch");
+    let leads=[];
+    const render=()=>{
+      const q=norm(search.value);
+      const visible=leads.filter(l=>!q||norm(l.dados.nome||l.name).includes(q));
+      list.innerHTML=visible.length?visible.map(l=>{
+        const nome=l.dados.nome||l.name;
+        const sub=[l.dados.bairro,l.dados.cep].filter(Boolean).join(" · ");
+        return '<button type="button" class="cg-owner-btn" data-lead-id="'+esc(l.id)+'">'
+          +esc(nome)+(sub?'<br><small>'+esc(sub)+"</small>":"")+"</button>";
+      }).join("")
+        :'<p class="hint">'+(leads.length
+          ?"Nenhum lead com esse nome."
+          :"Nenhum lead com dados contratuais salvos ainda. Preencha no BancoLead: menu do lead → Dados contratuais.")+"</p>";
+      list.querySelectorAll("[data-lead-id]").forEach(btn=>{
+        btn.onclick=()=>{
+          const lead=leads.find(l=>l.id===btn.dataset.leadId);
+          if(lead)applyLead(lead);
+          ov.remove();
+          cgTeleportTo(document.querySelector("#sec-locatario"));
+        };
+      });
+    };
+    search.addEventListener("input",render);
+    ov.querySelector('[data-act="close"]').onclick=()=>ov.remove();
+    ov.onclick=e=>{if(e.target===ov)ov.remove()};
+    fetchLeads().then(rows=>{leads=rows;render()}).catch(err=>{
+      list.innerHTML='<p class="hint">'+(err&&err.message==="sem-sessao"
+        ?"Entre uma vez com sua conta neste aparelho (abrir pelo Pendentes no CG já entra) e toque de novo."
+        :"Não foi possível carregar os leads agora. Confira a conexão e tente de novo.")+"</p>";
+    });
+    setTimeout(()=>search.focus({preventScroll:true}),60);
+  }
+  const tenantBody=document.querySelector("#sec-locatario .card-body");
+  if(tenantBody&&!$("btnLeadTenant")){
+    tenantBody.insertAdjacentHTML("afterbegin",
+      '<button type="button" class="btn primary no-print" id="btnLeadTenant" aria-label="Locatário: escolher lead do BancoLead" '
+      +'style="width:100%;min-height:54px;margin-bottom:14px;display:flex;align-items:center;justify-content:center;gap:9px">'
+      +'<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>'
+      +"Locatário</button>");
+    $("btnLeadTenant").onclick=openLeadPicker;
+  }
+})();
+
 /* ===== Página do contrato gerado (100% preenchido, no ar até o admin tirar) =====
  * Ao gerar o contrato (PDF, DOCX ou Clicksign), o formulário inteiro é
  * guardado e ganha uma página própria (?contrato=<slug>) para reabrir e
